@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 11;
+  const VERSION = 12;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -303,17 +303,18 @@
   }
   // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.
   const money = n => 'US$' + n.toFixed(2);
-  function priceText(el, base, lang) {
-    const fp = S.finalPrice(base, lang), d = S.LANGS[lang]?.disc ?? 1;
+  // Solo el precio de mercado de TCGplayer de la variante (sin la regla de precios de eBay).
+  function priceText(el, base) {
     el.replaceChildren();
-    el.append(base ? `TCGplayer ${money(base)}${d < 1 ? ` (−${Math.round((1 - d) * 100)}% ${S.LANGS[lang].n.toLowerCase()})` : ''} · tu precio ` : 'Sin precio en TCGplayer · tu precio ');
-    const b = document.createElement('b'); b.textContent = money(fp); el.append(b);
+    if (!base) { el.textContent = 'Sin precio de mercado en TCGplayer'; return; }
+    el.append('Mercado TCGplayer ');
+    const b = document.createElement('b'); b.textContent = money(base); el.append(b);
   }
   function showPrice(item) {
     const el = $('lPrice'), set = byK[item.k], key = item.k + item.num + item.v + item.lang;
     if (el.dataset.key === key && el.textContent) return;
     el.dataset.key = key; el.textContent = 'Buscando precio…';
-    S.priceFor(set, item.num, item.v).then(({ base }) => { if (el.dataset.key === key) priceText(el, base, item.lang); })
+    S.priceFor(set, item.num, item.v).then(({ base }) => { if (el.dataset.key === key) priceText(el, base); })
       .catch(() => { if (el.dataset.key === key) el.textContent = 'Precio no disponible (¿sin internet?)'; });
   }
   $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1); renderLast($('lNote').textContent); } };
@@ -381,7 +382,7 @@
       if (x.lang !== 'en') { const t2 = document.createElement('span'); t2.className = 'tag l'; t2.textContent = S.LANGS[x.lang]?.n || x.lang; tags.append(t2); }
       const pr = document.createElement('div'); pr.className = 'itp';
       info.append(n, m, tags, pr);
-      queuePrice(() => S.priceFor(set, x.num, x.v).then(({ base }) => { if (pr.isConnected) priceText(pr, base, x.lang); }).catch(() => {}));
+      queuePrice(() => S.priceFor(set, x.num, x.v).then(({ base }) => { if (pr.isConnected) priceText(pr, base); }).catch(() => {}));
       const qd = document.createElement('div'); qd.className = 'itq';
       const mi = document.createElement('button'); mi.className = 'qb'; mi.textContent = '−'; mi.setAttribute('aria-label', 'Quitar una');
       const o = document.createElement('output'); o.textContent = x.qty;

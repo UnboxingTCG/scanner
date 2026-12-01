@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=8">
+<link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -29,11 +29,12 @@
       <div class="guide" id="guide"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><span id="hint">Carta dentro del marco, con buena luz</span></div>
       <div class="flash" id="flash"></div>
       <p class="score" id="score" hidden></p>
+      <button type="button" class="sugg" id="sugg" hidden><span id="suggTxt"></span><b>Agregar</b></button>
       <div class="camctl" id="camctl" hidden><div class="zooms" id="zooms" role="group" aria-label="Zoom"></div><button type="button" id="btnLens" class="lens">Lente</button></div>
       <div class="start" id="start">
         <div class="start-in">
           <h1>Escanear cartas</h1>
-          <p id="startMsg">La app reconoce la carta sola, suena un pitido y pasas a la siguiente. Si escaneas una sola edición, elígela abajo: acierta más.</p>
+          <p id="startMsg">La app reconoce la carta sola, suena un pitido y pasas a la siguiente. Elige abajo la edición de la tanda: acierta mucho más. Para contar otra copia igual, toca + (o sácala del marco y confirma).</p>
           <button id="btnStart" class="big">Abrir cámara</button>
         </div>
       </div>
@@ -149,8 +150,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=8"></script>
-<script src="js/ebay.js?v=8"></script>
-<script src="js/app.js?v=8"></script>
+<script src="js/recog.js?v=9"></script>
+<script src="js/ebay.js?v=9"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

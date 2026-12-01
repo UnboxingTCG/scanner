@@ -20,6 +20,9 @@ button,select,input{font:inherit}
 #v-scan{overflow:hidden}
 .cam{position:relative;flex:1;background:#111;overflow:hidden;min-height:260px}
 .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:50% 50%}
+.sugg{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:10px;max-width:calc(100% - 20px);border:0;border-radius:99px;background:#fff;color:var(--ink);font:600 14px Inter,sans-serif;padding:6px 6px 6px 14px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+.sugg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sugg b{flex:none;background:var(--red);color:#fff;border-radius:99px;padding:7px 12px;font:800 13px Archivo,sans-serif}
 .camctl{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px;z-index:2}
 .zooms{display:flex;gap:4px;background:rgba(0,0,0,.45);border-radius:99px;padding:4px}
 .zb{width:42px;height:38px;border-radius:99px;border:0;background:none;color:#fff;font:700 14px Inter,sans-serif;cursor:pointer}

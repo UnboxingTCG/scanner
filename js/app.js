@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 8;
+  const VERSION = 9;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -174,35 +174,74 @@
     const sc = Math.max(vr.width / vw, vr.height / vh), ox = (vr.width - vw * sc) / 2, oy = (vr.height - vh * sc) / 2;
     return { x: (gr.left - vr.left - ox) / sc, y: (gr.top - vr.top - oy) / sc, w: gr.width / sc, h: gr.height / sc };
   }
+  // Cada intento prueba varios recortes dentro del marco (la carta rara vez lo llena exacto)
+  // y se queda con el mejor. Reglas medidas con fotos reales (carta en español, con funda):
+  //  - con edición: correcta ≥ 0.60 y ventaja ≥ 0.10 sobre la 2ª carta de esa edición;
+  //  - sin edición: ≥ 0.65 y ventaja ≥ 0.05 entre todas, o la edición de la última carta reconocida con ≥ 0.62 y ventaja ≥ 0.12;
+  //  - siempre: seguridad alta (ajuste) con ventaja ≥ 0.02.
+  const SCALES = [0.94, 0.86, 0.78];
+  let lastSet = '', emptySeen = false, sugg = { i: -1, n: 0, r: null, miss: 0, copy: false };
+  function judge(r, mode) {
+    const gap = r.score - r.second, thr = state.cfg.thr;
+    if (r.score >= thr && gap >= 0.02) return true;
+    if (mode === 'set') return r.score >= 0.60 && gap >= 0.10;
+    if (mode === 'last') return r.score >= 0.62 && gap >= 0.12;
+    return r.score >= 0.65 && gap >= 0.05;
+  }
   async function tick() {
-    timer = setTimeout(tick, 280);
+    timer = setTimeout(tick, 300);
     if (busy || !running || !video.videoWidth || document.hidden) return;
     busy = true;
     try {
-      const c = cropRect();
-      ctx.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, 224, 224);
-      const q = await R.embed(cv);
-      const r = R.search(q, state.sess.set);
-      handle(r);
+      const g = cropRect(); let best = null, top = null;
+      for (const sc of SCALES) {
+        ctx.drawImage(video, g.x + g.w * (1 - sc) / 2, g.y + g.h * (1 - sc) / 2, g.w * sc, g.h * sc, 0, 0, 224, 224);
+        const q = await R.embed(cv);
+        const tries = state.sess.set ? [[R.search(q, state.sess.set), 'set']] : [[R.search(q, ''), 'all'], ...(lastSet ? [[R.search(q, lastSet), 'last']] : [])];
+        for (const [r, mode] of tries) {
+          r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
+          if (r.ok && (!best || r.score > best.score)) best = r;
+          if (!top || r.score > top.score) top = r;
+        }
+      }
+      handle(best || top);
     } catch (e) { console.error(e); }
     busy = false;
   }
   function handle(r) {
-    const thr = state.cfg.thr, gap = r.score - r.second;
-    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.score.toFixed(3)} / ${r.second.toFixed(3)}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
     else $('score').hidden = true;
-    guide.classList.toggle('seen', r.score > thr - 0.15);
-    // Segura si la coincidencia es alta, o media pero claramente mejor que la segunda opción.
-    const sure = (r.score >= thr && gap >= 0.02) || (r.score >= thr - 0.12 && gap >= 0.06);
-    if (sure) {
-      low = 0;
+    guide.classList.toggle('seen', r.score > 0.55);
+    if (r.ok) {
       cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
-      if (cand.n >= 3 && (armed || r.i !== lastAccepted)) { accept(r); armed = false; lastAccepted = r.i; }
-    } else {
-      cand = { i: -1, n: 0 };
-      if (++low >= 3) armed = true;
-    }
+      const need = r.gap >= 0.15 ? 2 : 3;
+      if (cand.n >= need) {
+        if (r.i !== lastAccepted) { accept(r); lastAccepted = r.i; emptySeen = false; hideSugg(); }
+        // La misma carta otra vez después de sacarla del marco: puede ser otra copia o la misma; se pregunta.
+        else if (emptySeen) { emptySeen = false; showSugg(r, true); }
+      }
+    } else cand = { i: -1, n: 0 };
+    // Marco vacío (puntaje bajo) durante 3 intentos seguidos.
+    if (r.score < 0.45) { if (++low >= 3) emptySeen = true; } else low = 0;
+    // Sugerencia tocable cuando la app ve una carta distinta probable pero no está segura.
+    if (!r.ok && r.score > 0.5 && r.i !== lastAccepted) {
+      sugg = sugg.i === r.i ? { i: r.i, n: sugg.n + 1, r, miss: 0 } : { i: r.i, n: 1, r, miss: 0 };
+      if (sugg.n >= 4) showSugg(r, false);
+    } else if (!$('sugg').hidden && !sugg.copy && (r.ok || r.score <= 0.45)) { if (++sugg.miss >= 3 || r.ok) hideSugg(); }
   }
+  function showSugg(r, copy) {
+    const [k, num] = r.id, cr = row(k, num), set = byK[k];
+    $('sugg').hidden = false; sugg.miss = 0; sugg.copy = copy;
+    const nm = `${names(cr, state.sess.lang) || num} ${S.numFmt(set || {}, num)}`;
+    $('suggTxt').textContent = copy ? `¿Otra copia de ${nm}?` : `¿${nm}${set ? ' · ' + set.n : ''}?`;
+    $('sugg').onclick = () => {
+      if (copy && last && last.k === k && S.normN(last.num) === S.normN(num)) { add(last.k, last.num, last.v, last.lang, 1); beep(); renderLast(''); }
+      else { accept(r); lastAccepted = r.i; }
+      hideSugg();
+    };
+    if (copy) setTimeout(() => { if (sugg.copy) hideSugg(); }, 6000);
+  }
+  function hideSugg() { $('sugg').hidden = true; sugg = { i: -1, n: 0, r: null, miss: 0, copy: false }; }
   function beep() {
     if (state.cfg.vib && navigator.vibrate) navigator.vibrate(70);
     if (!state.cfg.sound || !audio) return;
@@ -219,6 +258,7 @@
   }
   function accept(r) {
     const [k, num] = r.id, set = byK[k], cr = row(k, num);
+    lastSet = k;
     const vs = variants(cr, set), lang = state.sess.lang;
     const ambiguous = vs.prim.length > 1;
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;

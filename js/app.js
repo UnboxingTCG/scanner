@@ -416,5 +416,10 @@
     fillSelects(); bindCfg(); updCount(); updIdx();
     if (!navigator.mediaDevices?.getUserMedia) $('startMsg').textContent = 'Este navegador no permite usar la cámara aquí. Abre la app en Chrome o Safari.';
   })();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Al publicar una versión nueva, el service worker nuevo toma el control y la página se recarga sola una vez.
+    const had = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  }
 })();

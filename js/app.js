@@ -13,7 +13,7 @@
     let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
     s = s || {};
     s.items = s.items || {};
-    s.cfg = Object.assign({ thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false }, s.cfg || {});
+    s.cfg = Object.assign({ thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
     s.sess = Object.assign({ lang: 'en', set: '', rev: false }, s.sess || {});
     return s;
   }
@@ -82,12 +82,83 @@
   let running = false, busy = false, timer = null, audio = null;
   let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0;
 
+  // ---------- cámara: lente y zoom ----------
+  let stream = null, track = null, lenses = [], digital = 1;
+  let mainId = '';
+  const lensName = (d, i) => {
+    const l = d.label || '';
+    if (d.deviceId === mainId) return 'Principal';
+    if (/ultra|wide angle|gran angular|0[.,]5/i.test(l)) return 'Gran angular';
+    if (/tele/i.test(l)) return 'Teleobjetivo';
+    if (/dual|triple/i.test(l)) return 'Automático';
+    return 'Lente ' + (i + 1);
+  };
+  // Lente principal: en iPhone "Back Camera"; en Android el "camera2" trasero de número más bajo. Nunca el gran angular.
+  function pickMain(list) {
+    const ok = list.filter(d => !/ultra|wide angle|gran angular|0[.,]5|tele/i.test(d.label));
+    const exact = ok.find(d => /^(back camera|cámara trasera|câmera traseira)$/i.test(d.label.trim()));
+    if (exact) return exact;
+    const num = d => { const m = d.label.match(/camera2?\s*(\d+)/i); return m ? +m[1] : 99; };
+    return [...(ok.length ? ok : list)].sort((a, b) => num(a) - num(b))[0];
+  }
+  async function openCam(deviceId) {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    if (deviceId) v.deviceId = { exact: deviceId }; else v.facingMode = { ideal: 'environment' };
+    stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    track = stream.getVideoTracks()[0];
+    video.srcObject = stream; await video.play();
+    try { const c = track.getCapabilities?.() || {}; if (c.focusMode && c.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+  }
+  async function listLenses() {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const back = all.filter(d => !/front|frontal|user|facetime|selfie/i.test(d.label));
+    return back.length ? back : all;
+  }
+  async function setZoom(z) {
+    state.cfg.zoom = z; save();
+    const c = track?.getCapabilities?.() || {};
+    if (c.zoom && c.zoom.max >= 1) {
+      try { await track.applyConstraints({ advanced: [{ zoom: Math.max(c.zoom.min, Math.min(c.zoom.max, z)) }] }); digital = 1; }
+      catch (e) { digital = z; }
+    } else digital = z;
+    video.style.transform = digital > 1 ? `scale(${digital})` : '';
+    renderCamCtl();
+  }
+  function renderCamCtl() {
+    $('camctl').hidden = false;
+    const zb = $('zooms'); zb.replaceChildren();
+    for (const z of [1, 2, 3]) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'zb'; b.textContent = z + '×';
+      b.setAttribute('aria-pressed', String(state.cfg.zoom === z)); b.onclick = () => setZoom(z); zb.append(b);
+    }
+    const cur = track?.getSettings?.().deviceId, i = lenses.findIndex(d => d.deviceId === cur);
+    $('btnLens').hidden = lenses.length < 2;
+    $('btnLens').textContent = (i >= 0 ? lensName(lenses[i], i) : 'Lente') + (lenses.length > 1 ? ` · ${i + 1}/${lenses.length}` : '');
+  }
+  $('btnLens').onclick = async () => {
+    if (lenses.length < 2) return;
+    const cur = track?.getSettings?.().deviceId, i = lenses.findIndex(d => d.deviceId === cur);
+    const next = lenses[(i + 1) % lenses.length];
+    try { await openCam(next.deviceId); state.cfg.cam = next.deviceId; save(); await setZoom(state.cfg.zoom); toast('Lente: ' + lensName(next, lenses.indexOf(next))); }
+    catch (e) { toast('No se pudo abrir ese lente.'); try { await openCam(cur); await setZoom(state.cfg.zoom); } catch (e2) {} }
+  };
+
   $('btnStart').onclick = async () => {
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
     $('startMsg').textContent = 'Abriendo cámara…';
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      video.srcObject = stream; await video.play();
+      await openCam(null);
+      lenses = await listLenses();
+      const main = pickMain(lenses); mainId = main ? main.deviceId : '';
+      const num = d => { const m = d.label.match(/camera2?\s*(\d+)/i); return m ? +m[1] : 50; };
+      lenses.sort((a, b) => (b.deviceId === mainId) - (a.deviceId === mainId) || num(a) - num(b));
+      const saved = lenses.find(d => d.deviceId === state.cfg.cam);
+      const want = saved || main;
+      if (want && want.deviceId && want.deviceId !== track.getSettings().deviceId) {
+        try { await openCam(want.deviceId); } catch (e) { await openCam(null); }
+      }
+      await setZoom(state.cfg.zoom || 2);
     } catch (e) { $('startMsg').textContent = 'No se pudo abrir la cámara. Revisa el permiso de cámara del navegador para esta página.'; return; }
     if (!R.ready) {
       try { await R.load(m => $('startMsg').textContent = m); updIdx(); }

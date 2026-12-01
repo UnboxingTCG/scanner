@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 <div id="app">
@@ -49,6 +49,7 @@
       <div class="lInfo">
         <p class="lName" id="lName"></p>
         <p class="lMeta" id="lMeta"></p>
+        <p class="lPrice" id="lPrice"></p>
         <div class="chips" id="lVars"></div>
         <p class="lNote" id="lNote"></p>
       </div>
@@ -84,7 +85,7 @@
         </li>
         <li>
           <h3>Revisa stock y precios</h3>
-          <p class="muted">Precio = mercado de TCGplayer de esa variante; español y Latinoamérica −20%, portugués −50%; bajo US$0.99 queda en 0.99, sobre eso +10%.</p>
+          <p class="muted">Precio = mercado de TCGplayer de esa variante (vía TCGdex, actualizado a diario); español y Latinoamérica −20%, portugués −50%; bajo US$0.99 queda en 0.99, sobre eso +10%.</p>
           <button id="btnCalc" class="primary">Calcular cambios</button>
           <p id="calcInfo" class="info"></p>
           <div id="changes"></div>
@@ -123,10 +124,6 @@
         <label class="field"><span>Clave de API de Anthropic</span><input id="keyAnt" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
       </div>
       <div class="card">
-        <h3>Precios</h3>
-        <label class="field"><span>Clave de pokemontcg.io (opcional, evita límites)</span><input id="keyPtcg" type="password" autocomplete="off"></label>
-      </div>
-      <div class="card">
         <h3>Publicaciones nuevas en eBay</h3>
         <p class="muted">Para crear las publicaciones por idioma o reverse que aún no existen. Los nombres de políticas están en Seller Hub → Cuenta → Políticas comerciales.</p>
         <label class="field"><span>Política de envío</span><input id="polShip"></label>
@@ -135,7 +132,7 @@
         <label class="field"><span>Ciudad</span><input id="locCity"></label>
         <label class="toggle"><input type="checkbox" id="optLive"><span>Publicar de verdad (sin esto, salen como prueba VerifyAdd)</span></label>
       </div>
-      <p class="muted small">Datos de cartas: pokemon-tcg-data y TCGdex. Precios: pokemontcg.io (TCGplayer). App no oficial; no está asociada a The Pokémon Company.</p>
+      <p class="muted small">Datos de cartas: pokemon-tcg-data y TCGdex. Precios: TCGplayer vía TCGdex. App no oficial; no está asociada a The Pokémon Company.</p>
     </div>
   </section>
 
@@ -150,8 +147,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=9"></script>
-<script src="js/ebay.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/recog.js?v=10"></script>
+<script src="js/ebay.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 </body>
 </html>

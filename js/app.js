@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 9;
+  const VERSION = 10;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -299,6 +299,22 @@
     const it = state.items[ikey(last.k, last.num, last.v, last.lang)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;
+    showPrice(last);
+  }
+  // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.
+  const money = n => 'US$' + n.toFixed(2);
+  function priceText(el, base, lang) {
+    const fp = S.finalPrice(base, lang), d = S.LANGS[lang]?.disc ?? 1;
+    el.replaceChildren();
+    el.append(base ? `TCGplayer ${money(base)}${d < 1 ? ` (−${Math.round((1 - d) * 100)}% ${S.LANGS[lang].n.toLowerCase()})` : ''} · tu precio ` : 'Sin precio en TCGplayer · tu precio ');
+    const b = document.createElement('b'); b.textContent = money(fp); el.append(b);
+  }
+  function showPrice(item) {
+    const el = $('lPrice'), set = byK[item.k], key = item.k + item.num + item.v + item.lang;
+    if (el.dataset.key === key && el.textContent) return;
+    el.dataset.key = key; el.textContent = 'Buscando precio…';
+    S.priceFor(set, item.num, item.v).then(({ base }) => { if (el.dataset.key === key) priceText(el, base, item.lang); })
+      .catch(() => { if (el.dataset.key === key) el.textContent = 'Precio no disponible (¿sin internet?)'; });
   }
   $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1); renderLast($('lNote').textContent); } };
   $('lMinus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, -1); renderLast($('lNote').textContent); } };
@@ -363,7 +379,9 @@
       const tags = document.createElement('div'); tags.className = 'tags';
       const t1 = document.createElement('span'); t1.className = 'tag' + (x.v.startsWith('reverse') ? ' r' : ''); t1.textContent = S.vLabel(x.v); tags.append(t1);
       if (x.lang !== 'en') { const t2 = document.createElement('span'); t2.className = 'tag l'; t2.textContent = S.LANGS[x.lang]?.n || x.lang; tags.append(t2); }
-      info.append(n, m, tags);
+      const pr = document.createElement('div'); pr.className = 'itp';
+      info.append(n, m, tags, pr);
+      queuePrice(() => S.priceFor(set, x.num, x.v).then(({ base }) => { if (pr.isConnected) priceText(pr, base, x.lang); }).catch(() => {}));
       const qd = document.createElement('div'); qd.className = 'itq';
       const mi = document.createElement('button'); mi.className = 'qb'; mi.textContent = '−'; mi.setAttribute('aria-label', 'Quitar una');
       const o = document.createElement('output'); o.textContent = x.qty;
@@ -375,6 +393,9 @@
     }
   }
   $('invSearch').oninput = renderInv;
+  const pq = []; let pRun = 0;
+  function queuePrice(fn) { pq.push(fn); pump(); }
+  function pump() { while (pRun < 4 && pq.length) { pRun++; pq.shift()().finally(() => { pRun--; pump(); }); } }
   function download(name, text, type) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/csv;charset=utf-8' }));
     a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -444,7 +465,7 @@
     const c = state.cfg;
     const bind = (id, key, kind) => { const e = $(id); if (kind === 'chk') { e.checked = !!c[key]; e.onchange = () => { c[key] = e.checked; save(); }; } else { e.value = c[key] ?? ''; e.onchange = () => { c[key] = kind === 'num' ? parseFloat(e.value) : e.value.trim(); save(); }; } };
     bind('thr', 'thr', 'num'); bind('optScore', 'score', 'chk'); bind('optSound', 'sound', 'chk'); bind('optVib', 'vib', 'chk');
-    bind('keyAnt', 'keyAnt'); bind('keyPtcg', 'keyPtcg'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
+    bind('keyAnt', 'keyAnt'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
     const tv = () => $('thrV').textContent = Math.round(c.thr * 100) + '%'; tv(); $('thr').addEventListener('input', () => { c.thr = parseFloat($('thr').value); tv(); save(); });
   }
   function updIdx() {

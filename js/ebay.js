@@ -112,26 +112,58 @@ window.Shop = (() => {
     return { listings, ok: listings.filter(l => l.info).length, skipped, withVars: listings.filter(l => l.vars.size).length };
   }
 
-  // ---------- Precios (pokemontcg.io → TCGplayer) ----------
-  const priceCache = {};
-  async function setPrices(k, apiKey) {
-    if (priceCache[k]) return priceCache[k];
-    const out = {}; let page = 1, total = 1;
-    while ((page - 1) * 250 < total && page <= 4) {
-      const r = await fetch(`https://api.pokemontcg.io/v2/cards?q=set.id:${encodeURIComponent(k)}&select=number,tcgplayer&pageSize=250&page=${page}`, { headers: apiKey ? { 'X-Api-Key': apiKey } : {} });
-      if (!r.ok) throw new Error('pokemontcg.io respondió ' + r.status);
-      const j = await r.json(); total = j.totalCount || 0;
-      for (const c of j.data || []) out[normN(c.number)] = c.tcgplayer?.prices || {};
-      page++;
+  // ---------- Precios TCGplayer (vía TCGdex, actualizados a diario) ----------
+  const TD = 'https://api.tcgdex.net/v2/en';
+  const mem = {};
+  function lsGet(k, maxAge) { try { const v = JSON.parse(localStorage.getItem(k)); if (v && Date.now() - v.t < maxAge) return v.d; } catch (e) {} return null; }
+  function lsSet(k, d) { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), d })); } catch (e) {} }
+  async function tdSetMap(td) {
+    const key = 'utcg-tdset-' + td;
+    if (mem[key]) return mem[key];
+    let m = lsGet(key, 7 * 864e5);
+    if (!m) {
+      const r = await fetch(`${TD}/sets/${encodeURIComponent(td)}`); if (!r.ok) throw new Error('TCGdex ' + r.status);
+      const j = await r.json(); m = {}; for (const c of j.cards || []) m[normN(c.localId)] = c.id; lsSet(key, m);
     }
-    return (priceCache[k] = out);
+    return (mem[key] = m);
   }
-  function pickPrice(prices, v) {
-    if (!prices) return 0;
-    const order = v === 'normal' ? ['normal', 'holofoil', 'unlimitedHolofoil'] : v === 'holo' || v.startsWith('holo') ? ['holofoil', 'unlimitedHolofoil', 'normal'] : ['reverseHolofoil', 'holofoil', 'normal'];
-    for (const k of order) { const p = prices[k]; if (p && (p.market || p.mid)) return p.market || p.mid; }
-    return 0;
+  // Devuelve { prices: {variante: precio de mercado US$}, updated } de una carta, o null.
+  async function cardPrices(set, num) {
+    if (!set || !set.td) return null;
+    const ids = await tdSetMap(set.td); const id = ids[normN(num)]; if (!id) return null;
+    const key = 'utcg-price-' + id;
+    if (mem[key]) return mem[key];
+    let d = lsGet(key, 12 * 36e5);
+    if (!d) {
+      const r = await fetch(`${TD}/cards/${encodeURIComponent(id)}`); if (!r.ok) throw new Error('TCGdex ' + r.status);
+      const j = await r.json(); const P = {}; let updated = j.pricing?.tcgplayer?.updated || '';
+      const mk = o => o && (o.marketPrice || o.midPrice) || 0;
+      const keyFor = t => t === 'normal' ? ['normal'] : t === 'holo' ? ['holofoil', 'unlimited-holofoil'] : ['reverse-holofoil'];
+      if (Array.isArray(j.variants)) {
+        for (const v of j.variants) {
+          const tok = v.foil ? `${v.type}-${v.foil}` : v.type, tp = v.pricing?.tcgplayer; if (!tp) continue;
+          updated = updated || tp.updated || '';
+          let price = 0; for (const k of keyFor(v.type)) price = price || mk(tp[k]);
+          if (!price && v.foil) price = mk(tp.holofoil) || mk(tp['reverse-holofoil']);
+          if (price) P[tok] = price;
+        }
+      }
+      const tp = j.pricing?.tcgplayer || {};
+      P.normal = P.normal || mk(tp.normal); P.holo = P.holo || mk(tp.holofoil) || mk(tp['unlimited-holofoil']);
+      P.reverse = P.reverse || mk(tp['reverse-holofoil']); P.first = mk(tp['1st-edition-holofoil']) || mk(tp['1st-edition-normal']);
+      for (const k in P) if (!P[k]) delete P[k];
+      d = { prices: P, updated }; lsSet(key, d);
+    }
+    return (mem[key] = d);
   }
+  function pickPrice(d, v) {
+    const P = d && d.prices; if (!P) return 0;
+    if (P[v]) return P[v];
+    if (v.startsWith('reverse')) return P.reverse || P.holo || P.normal || 0;
+    if (v.startsWith('holo')) return P.holo || P.normal || 0;
+    return P.normal || P.holo || 0;
+  }
+  async function priceFor(set, num, v) { const d = await cardPrices(set, num); return { base: pickPrice(d, v), updated: d ? d.updated : '' }; }
 
   // ---------- Cambios y CSV ----------
   // items: [{k,num,name,rar,variant,lang,qty,img}] ya agrupados.
@@ -144,7 +176,7 @@ window.Shop = (() => {
       const set = byK[it.k]; if (!set) continue;
       const group = vGroup(it.variant);
       let base = 0;
-      try { base = pickPrice((await setPrices(it.k, opts.ptcgKey))[normN(it.num)], it.variant); } catch (e) { warn.push(`Sin precio para ${set.n}: ${e.message}`); }
+      try { base = (await priceFor(set, it.num, it.variant)).base; } catch (e) { warn.push(`Sin precio para ${set.n}: ${e.message}`); }
       const li = find(set, it.lang, group);
       const v = li ? li.vars.get(normN(it.num)) : null;
       rows.push({ it, set, group, base, price: finalPrice(base, it.lang), listing: li, cur: v ? v.qty : 0, value: v ? v.value : varValue(set, it), isNewVar: li && !v, isNewListing: !li });
@@ -181,5 +213,5 @@ window.Shop = (() => {
     return toCSV(HEAD, out);
   }
 
-  return { LANGS, vLabel, vGroup, normN, normT, numFmt, finalPrice, parseCSV, toCSV, parseReport, plan, buildCSV, title };
+  return { LANGS, vLabel, vGroup, normN, normT, numFmt, finalPrice, parseCSV, toCSV, parseReport, plan, buildCSV, title, priceFor, cardPrices, pickPrice };
 })();

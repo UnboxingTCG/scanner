@@ -53,6 +53,8 @@ input[type=range]{width:100%;accent-color:var(--red)}
 .last{flex:none;display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;background:var(--red3);border-top:3px solid var(--red)}
 .last img{width:64px;aspect-ratio:63/88;object-fit:cover;border-radius:6px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 .lName{margin:0;font:800 17px/1.15 Archivo,sans-serif}.lMeta{margin:2px 0 6px;font-size:13px;color:var(--mut)}
+.lPrice{margin:-2px 0 6px;font-size:13.5px;font-weight:700;color:var(--ink)}.lPrice b{color:var(--red)}.lPrice:empty{display:none}
+.itp{font-size:12.5px;font-weight:700;color:var(--ink)}.itp b{color:var(--red)}
 .lNote{margin:4px 0 0;font-size:12.5px;color:var(--red2);font-weight:600}.lNote:empty{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1.5px solid var(--red);background:#fff;color:var(--red);border-radius:99px;padding:5px 11px;font-size:13px;font-weight:700;cursor:pointer;min-height:34px}

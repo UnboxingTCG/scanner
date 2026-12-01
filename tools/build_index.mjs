@@ -16,13 +16,24 @@ for (const s of sets) {
 }
 console.log('cartas con imagen:', cards.length);
 
-let model = null;
-for (const opt of [{ version: 2, alpha: 1.0 }, { version: 2, alpha: 1.0, modelUrl: 'https://storage.googleapis.com/tfjs-models/savedmodel/mobilenet_v2_1.0_224/model.json' }]) {
-  try { model = await mobilenet.load(opt); console.log('modelo cargado', opt.modelUrl || 'tfhub'); break; } catch (e) { console.log('no se pudo cargar', opt.modelUrl || 'tfhub', e.message); }
+const HUB = 'https://tfhub.dev/google/imagenet/mobilenet_v2_100_224/classification/2';
+const model = await mobilenet.load({ version: 2, alpha: 1.0 });
+console.log('modelo cargado desde TF Hub');
+
+// Copia exacta de los archivos del modelo para el celular (model/model.json + pesos).
+async function getBuf(u) { const r = await fetch(u, { redirect: 'follow' }); if (!r.ok) throw new Error(u + ' ' + r.status); return Buffer.from(await r.arrayBuffer()); }
+async function getHub(p) { try { return await getBuf(`${HUB}/${p}?tfjs-format=file`); } catch (e) { return await getBuf(`${HUB}/${p}`); } }
+const MD = path.join(OUT, 'model');
+fs.rmSync(MD, { recursive: true, force: true }); fs.mkdirSync(MD, { recursive: true });
+const mj = JSON.parse((await getHub('model.json')).toString());
+let expected = 0, got = 0;
+for (const g of mj.weightsManifest) {
+  for (const w of g.weights) expected += w.shape.reduce((a, b) => a * b, 1) * (w.dtype === 'float32' || w.dtype === 'int32' ? 4 : 1);
+  for (const p of g.paths) { const b = await getHub(p); got += b.length; fs.writeFileSync(path.join(MD, p), b); }
 }
-if (!model) throw new Error('No se pudo cargar MobileNet');
-fs.mkdirSync(path.join(OUT, 'model'), { recursive: true });
-await model.model.save('file://' + path.join(OUT, 'model'));
+fs.writeFileSync(path.join(MD, 'model.json'), JSON.stringify(mj));
+console.log('modelo copiado:', got, 'bytes de pesos (esperados', expected + ')');
+if (got < expected * 0.9) throw new Error('Los pesos del modelo están incompletos');
 
 const embDir = path.join(CACHE, 'emb');
 fs.mkdirSync(embDir, { recursive: true });
@@ -57,5 +68,14 @@ for (const c of cards) {
   ids.push([c.k, c.num]); parts.push(b);
 }
 fs.writeFileSync(path.join(CACHE, 'emb.f32'), Buffer.concat(parts));
+// Verificación: la copia local del modelo debe dar la misma huella que el modelo de TF Hub.
+const local = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'file://' + path.join(MD, 'model.json') });
+const probe = cards.find(c => fs.existsSync(file(c)));
+const img = tf.node.decodeImage(await get(probe.url), 3);
+const a = await model.infer(img, true).flatten().data(), b = await local.infer(img, true).flatten().data();
+let dot = 0, na = 0, nb = 0; for (let k = 0; k < a.length; k++) { dot += a[k] * b[k]; na += a[k] * a[k]; nb += b[k] * b[k]; }
+const cos = dot / Math.sqrt(na * nb);
+console.log('verificación de la copia del modelo, similitud =', cos.toFixed(6));
+if (!(cos > 0.999)) throw new Error('La copia del modelo no coincide');
 fs.writeFileSync(path.join(CACHE, 'ids.json'), JSON.stringify(ids));
 console.log('listo:', ids.length, 'huellas de', dim, 'números; sin imagen:', cards.length - ids.length);

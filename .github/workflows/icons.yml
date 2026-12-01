@@ -1,0 +1,24 @@
+# Genera los íconos de la app desde el logo de la tienda en eBay.
+name: Generar íconos
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/make_icons.py', '.github/workflows/icons.yml']
+permissions:
+  contents: write
+concurrency: { group: repo-write, cancel-in-progress: false }
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install pillow && python3 tools/make_icons.py
+      - name: Guardar
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add icons
+          git diff --cached --quiet || git commit -m "Íconos desde el logo de UnboxingTCG"
+          git pull --rebase && git push

@@ -14,8 +14,7 @@ button,select,input{font:inherit}
 .bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--red);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 .brand{display:flex;align-items:center;gap:10px;font:600 20px Archivo,sans-serif;letter-spacing:-.01em}
 .brand b{font-weight:900}
-.logo{width:30px;height:30px;border-radius:8px;background:#fff;position:relative;flex:none}
-.logo::before{content:"";position:absolute;inset:6px 9px;border:3px solid var(--red);border-radius:3px}
+.logo{width:32px;height:32px;border-radius:50%;background:#fff;flex:none;box-shadow:0 0 0 2px #fff}
 .pill{background:rgba(0,0,0,.2);border-radius:99px;padding:5px 12px;font-weight:700;font-size:14px;white-space:nowrap}
 .view{display:none;flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}.view.on{display:flex;flex-direction:column}
 #v-scan{overflow:hidden}

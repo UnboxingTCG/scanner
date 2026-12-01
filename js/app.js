@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 12;
+  const VERSION = 13;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -80,6 +80,7 @@
   // ---------- cámara y reconocimiento ----------
   const video = $('video'), guide = $('guide'), cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
   cv.width = 224; cv.height = 224;
+  const cva = document.createElement('canvas'); cva.width = 224; cva.height = 224; const ctxa = cva.getContext('2d', { willReadFrequently: true });
   let running = false, busy = false, timer = null, audio = null;
   let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0;
 
@@ -167,6 +168,14 @@
     }
     $('start').hidden = true; running = true; navigator.storage?.persist?.(); tick();
   };
+  // El marco siempre conserva la forma de una carta (63 × 88), según el espacio de la cámara.
+  function sizeGuide() {
+    const cam = $('cam'), W = cam.clientWidth, H = cam.clientHeight; if (!W || !H) return;
+    const w = Math.max(90, Math.min(W * 0.72, 340, (H - 120) * 63 / 88));
+    guide.style.width = Math.round(w) + 'px'; guide.style.height = Math.round(w * 88 / 63) + 'px';
+  }
+  if (window.ResizeObserver) new ResizeObserver(sizeGuide).observe($('cam'));
+  addEventListener('resize', sizeGuide);
   function pauseLoop() { clearTimeout(timer); timer = null; }
   function resumeLoop() { if (running && !timer) tick(); }
   function cropRect() {
@@ -179,14 +188,32 @@
   //  - con edición: correcta ≥ 0.60 y ventaja ≥ 0.10 sobre la 2ª carta de esa edición;
   //  - sin edición: ≥ 0.65 y ventaja ≥ 0.05 entre todas, o la edición de la última carta reconocida con ≥ 0.62 y ventaja ≥ 0.12;
   //  - siempre: seguridad alta (ajuste) con ventaja ≥ 0.02.
-  const SCALES = [0.94, 0.86, 0.78];
+  const SCALES = [1, 0.92, 0.84];
   let lastSet = '', emptySeen = false, sugg = { i: -1, n: 0, r: null, miss: 0, copy: false };
+  // Umbrales medidos con videos reales. Con la huella de la ilustración el puntaje es el promedio
+  // de carta completa e ilustración (más bajo en valor, pero separa mucho mejor cartas parecidas).
+  const TH = () => R.hasArt
+    ? { set: [0.33, 0.08], all: [0.40, 0.08], last: [0.38, 0.10], hiGap: 0.05, fast: 0.15, empty: 0.30, seen: 0.38, sugg: 0.35 }
+    : { set: [0.60, 0.10], all: [0.65, 0.05], last: [0.62, 0.12], hiGap: 0.02, fast: 0.15, empty: 0.45, seen: 0.55, sugg: 0.50 };
   function judge(r, mode) {
-    const gap = r.score - r.second, thr = state.cfg.thr;
-    if (r.score >= thr && gap >= 0.02) return true;
-    if (mode === 'set') return r.score >= 0.60 && gap >= 0.10;
-    if (mode === 'last') return r.score >= 0.62 && gap >= 0.12;
-    return r.score >= 0.65 && gap >= 0.05;
+    const gap = r.score - r.second, t = TH();
+    if (r.score >= state.cfg.thr && gap >= t.hiGap) return true;
+    const [ms, mg] = t[mode] || t.all;
+    return r.score >= ms && gap >= mg;
+  }
+  const cvd = document.createElement('canvas'); cvd.width = 64; cvd.height = 90;
+  const ctxd = cvd.getContext('2d', { willReadFrequently: true });
+  // Detalle medio (diferencia entre píxeles vecinos) en el marco: ~1 sin carta, 5–13 con carta.
+  function frameDetail(g) {
+    try {
+      ctxd.drawImage(video, g.x, g.y, g.w, g.h, 0, 0, 64, 90);
+      const d = ctxd.getImageData(0, 0, 64, 90).data; let sum = 0, prev = 0;
+      for (let y = 0; y < 90; y++) for (let x = 0; x < 64; x++) {
+        const k = (y * 64 + x) * 4, v = d[k] * 0.299 + d[k + 1] * 0.587 + d[k + 2] * 0.114;
+        if (x) sum += Math.abs(v - prev); prev = v;
+      }
+      return sum / (90 * 63);
+    } catch (e) { return 99; }
   }
   async function tick() {
     timer = setTimeout(tick, 300);
@@ -194,10 +221,16 @@
     busy = true;
     try {
       const g = cropRect(); let best = null, top = null;
+      // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
+      // porque una superficie gris se parece a algunas cartas doradas/plateadas.
+      if (frameDetail(g) < 3) { handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       for (const sc of SCALES) {
-        ctx.drawImage(video, g.x + g.w * (1 - sc) / 2, g.y + g.h * (1 - sc) / 2, g.w * sc, g.h * sc, 0, 0, 224, 224);
+        const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
+        ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
         const q = await R.embed(cv);
-        const tries = state.sess.set ? [[R.search(q, state.sess.set), 'set']] : [[R.search(q, ''), 'all'], ...(lastSet ? [[R.search(q, lastSet), 'last']] : [])];
+        let qa = null;
+        if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
+        const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all'], ...(lastSet ? [[R.search(q, lastSet, qa), 'last']] : [])];
         for (const [r, mode] of tries) {
           r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
           if (r.ok && (!best || r.score > best.score)) best = r;
@@ -211,10 +244,11 @@
   function handle(r) {
     if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
     else $('score').hidden = true;
-    guide.classList.toggle('seen', r.score > 0.55);
+    const t = TH();
+    guide.classList.toggle('seen', r.score > t.seen);
     if (r.ok) {
       cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
-      const need = r.gap >= 0.15 ? 2 : 3;
+      const need = r.gap >= t.fast ? 2 : 3;
       if (cand.n >= need) {
         if (r.i !== lastAccepted) { accept(r); lastAccepted = r.i; emptySeen = false; hideSugg(); }
         // La misma carta otra vez después de sacarla del marco: puede ser otra copia o la misma; se pregunta.
@@ -222,12 +256,12 @@
       }
     } else cand = { i: -1, n: 0 };
     // Marco vacío (puntaje bajo) durante 3 intentos seguidos.
-    if (r.score < 0.45) { if (++low >= 3) emptySeen = true; } else low = 0;
+    if (r.score < t.empty) { if (++low >= 3) emptySeen = true; } else low = 0;
     // Sugerencia tocable cuando la app ve una carta distinta probable pero no está segura.
-    if (!r.ok && r.score > 0.5 && r.i !== lastAccepted) {
+    if (!r.ok && r.score > t.sugg && r.i !== lastAccepted) {
       sugg = sugg.i === r.i ? { i: r.i, n: sugg.n + 1, r, miss: 0 } : { i: r.i, n: 1, r, miss: 0 };
       if (sugg.n >= 4) showSugg(r, false);
-    } else if (!$('sugg').hidden && !sugg.copy && (r.ok || r.score <= 0.45)) { if (++sugg.miss >= 3 || r.ok) hideSugg(); }
+    } else if (!$('sugg').hidden && !sugg.copy && (r.ok || r.score <= t.empty)) { if (++sugg.miss >= 3 || r.ok) hideSugg(); }
   }
   function showSugg(r, copy) {
     const [k, num] = r.id, cr = row(k, num), set = byK[k];
@@ -290,12 +324,10 @@
     $('lImg').src = img(last.k, last.num, false); $('lImg').alt = cr ? cr[1] : '';
     $('lName').textContent = names(cr, last.lang);
     $('lMeta').textContent = [set ? set.n : last.k, S.numFmt(set || {}, last.num), cr ? cr[2] : '', S.LANGS[last.lang]?.n].filter(Boolean).join(' · ');
-    const box = $('lVars'); box.replaceChildren();
-    for (const x of last.vs.all) {
-      const b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
-      b.textContent = S.vLabel(x); b.setAttribute('aria-pressed', String(x === last.v)); b.onclick = () => setVariant(x);
-      box.append(b);
-    }
+    const sel = $('lVar'); sel.replaceChildren();
+    for (const x of last.vs.all) sel.add(new Option(S.vLabel(x), x));
+    sel.value = last.v; sel.disabled = last.vs.all.length < 2;
+    sel.onchange = () => setVariant(sel.value);
     const it = state.items[ikey(last.k, last.num, last.v, last.lang)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;

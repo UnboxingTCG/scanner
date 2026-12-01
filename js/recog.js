@@ -4,7 +4,9 @@
    cámara y se busca la más parecida. Todo corre en el teléfono, sin internet después de la
    primera carga. Archivos: index/meta.json, index/ids.json, index/index.bin, index/pca.bin, model/. */
 window.Recog = (() => {
-  const st = { ready: false, model: null, dim: 0, inDim: 0, N: 0, index: null, mean: null, comps: null, ids: null, bySet: {} };
+  const st = { ready: false, model: null, dim: 0, inDim: 0, N: 0, index: null, mean: null, comps: null, ids: null, bySet: {}, art: null };
+  // Recorte de la ilustración dentro de la carta (igual que tools/build_index.mjs → ART).
+  const ART = { x: 0.08, y: 0.11, w: 0.84, h: 0.37 };
 
   async function load(onMsg) {
     const j = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
@@ -16,6 +18,12 @@ window.Recog = (() => {
     st.index = new Int8Array(idx);
     const p = new Float32Array(pca);
     st.mean = p.subarray(0, st.inDim); st.comps = p.subarray(st.inDim);
+    st.art = null;
+    if (meta.art) {
+      const [ai, ap] = await Promise.all([b('index/art.bin'), b('index/pca_art.bin')]);
+      const pa = new Float32Array(ap);
+      st.art = { dim: meta.art.dim, inDim: meta.art.inDim, index: new Int8Array(ai), mean: pa.subarray(0, meta.art.inDim), comps: pa.subarray(meta.art.inDim) };
+    }
     st.bySet = {};
     ids.forEach((r, i) => { (st.bySet[r[0]] = st.bySet[r[0]] || []).push(i); });
     onMsg && onMsg('Cargando modelo de visión…');
@@ -26,37 +34,42 @@ window.Recog = (() => {
     return meta;
   }
 
-  async function embed(canvas) {
+  async function embed(canvas, art) {
+    const P = art ? st.art : st;
     const t = tf.tidy(() => st.model.infer(tf.browser.fromPixels(canvas), true).flatten());
     const e = await t.data(); t.dispose();
     let n = 0; for (let i = 0; i < e.length; i++) n += e[i] * e[i];
     n = Math.sqrt(n) || 1;
-    const q = new Float32Array(st.dim);
-    for (let k = 0; k < st.dim; k++) {
-      let s = 0; const off = k * st.inDim;
-      for (let i = 0; i < st.inDim; i++) s += (e[i] / n - st.mean[i]) * st.comps[off + i];
+    const q = new Float32Array(P.dim);
+    for (let k = 0; k < P.dim; k++) {
+      let s = 0; const off = k * P.inDim;
+      for (let i = 0; i < P.inDim; i++) s += (e[i] / n - P.mean[i]) * P.comps[off + i];
       q[k] = s;
     }
-    let m = 0; for (let k = 0; k < st.dim; k++) m += q[k] * q[k];
+    let m = 0; for (let k = 0; k < P.dim; k++) m += q[k] * q[k];
     m = Math.sqrt(m) || 1;
-    for (let k = 0; k < st.dim; k++) q[k] /= m;
+    for (let k = 0; k < P.dim; k++) q[k] /= m;
     return q;
   }
 
   // Devuelve la carta más parecida y la segunda (de otra carta) para medir la diferencia.
-  function search(q, setK) {
+  // Con qa (huella de la ilustración) el puntaje es el promedio de carta completa e ilustración.
+  function search(q, setK, qa) {
     const list = setK && st.bySet[setK] ? st.bySet[setK] : null;
-    const D = st.dim, X = st.index;
-    let b1 = -9, i1 = -1, b2 = -9;
+    const D = st.dim, X = st.index, A = qa && st.art ? st.art : null, DA = A ? A.dim : 0, XA = A ? A.index : null;
+    let b1 = -9, i1 = -1, b2 = -9, f1 = 0, a1 = 0;
     const n = list ? list.length : st.N;
     for (let t = 0; t < n; t++) {
       const i = list ? list[t] : t, off = i * D;
       let s = 0;
       for (let k = 0; k < D; k++) s += q[k] * X[off + k];
-      if (s > b1) { b2 = b1; b1 = s; i1 = i; } else if (s > b2) b2 = s;
+      let sa = 0;
+      if (A) { const oa = i * DA; for (let k = 0; k < DA; k++) sa += qa[k] * XA[oa + k]; }
+      const c = A ? (s + sa) / 2 : s;
+      if (c > b1) { b2 = b1; b1 = c; i1 = i; f1 = s; a1 = sa; } else if (c > b2) b2 = c;
     }
-    return { i: i1, score: b1 / 127, second: b2 / 127, id: i1 >= 0 ? st.ids[i1] : null };
+    return { i: i1, score: b1 / 127, second: b2 / 127, full: f1 / 127, art: a1 / 127, id: i1 >= 0 ? st.ids[i1] : null };
   }
 
-  return { load, embed, search, get ready() { return st.ready; }, get size() { return st.N; } };
+  return { load, embed, search, ART, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };
 })();

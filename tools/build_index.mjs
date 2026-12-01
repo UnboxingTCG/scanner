@@ -69,7 +69,7 @@ for (const c of cards) {
 }
 fs.writeFileSync(path.join(CACHE, 'emb.f32'), Buffer.concat(parts));
 // Verificación: la copia local del modelo debe dar la misma huella que el modelo de TF Hub.
-const local = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'file://' + path.join(MD, 'model.json') });
+const local = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'file://' + path.join(MD, 'model.json'), inputRange: [0, 1] });
 const probe = cards.find(c => fs.existsSync(file(c)));
 const img = tf.node.decodeImage(await get(probe.url), 3);
 const a = await model.infer(img, true).flatten().data(), b = await local.infer(img, true).flatten().data();

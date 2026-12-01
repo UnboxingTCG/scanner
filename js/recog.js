@@ -20,7 +20,7 @@ window.Recog = (() => {
     ids.forEach((r, i) => { (st.bySet[r[0]] = st.bySet[r[0]] || []).push(i); });
     onMsg && onMsg('Cargando modelo de visión…');
     await tf.ready();
-    st.model = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'model/model.json' });
+    st.model = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'model/model.json', inputRange: [0, 1] });
     tf.tidy(() => st.model.infer(tf.zeros([224, 224, 3]), true));
     st.meta = meta; st.ready = true;
     return meta;

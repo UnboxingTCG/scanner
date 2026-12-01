@@ -35,9 +35,33 @@ fs.writeFileSync(path.join(MD, 'model.json'), JSON.stringify(mj));
 console.log('modelo copiado:', got, 'bytes de pesos (esperados', expected + ')');
 if (got < expected * 0.9) throw new Error('Los pesos del modelo están incompletos');
 
-const embDir = path.join(CACHE, 'emb');
+const embDir = path.join(CACHE, 'emb2');
+const imgDir = path.join(CACHE, 'img');
+fs.mkdirSync(imgDir, { recursive: true });
 fs.mkdirSync(embDir, { recursive: true });
 const file = c => path.join(embDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.f32`);
+const imgFile = c => path.join(imgDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.img`);
+async function getImg(c) {
+  if (fs.existsSync(imgFile(c))) return fs.readFileSync(imgFile(c));
+  const b = await get(c.url); if (b) fs.writeFileSync(imgFile(c), b); return b;
+}
+// Versiones "tipo foto" de la imagen oficial: nítida, desenfocada, con fondo y girada.
+function views(x) {
+  return tf.tidy(() => {
+    const f = x.toFloat(); const [h, w] = f.shape;
+    const blur = tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 3), Math.round(w / 3)]), [h, w]);
+    const ph = Math.round(h * 0.04), pw = Math.round(w * 0.04);
+    const pad = tf.pad(f, [[ph, ph], [pw, pw], [0, 0]], 90);
+    const rot = tf.image.rotateWithOffset(pad.expandDims(0), 0.035, 90).squeeze();
+    const rot2 = tf.image.rotateWithOffset(tf.image.resizeBilinear(pad, [Math.round(h / 2), Math.round(w / 2)]).expandDims(0), -0.03, 90).squeeze();
+    return [f, blur, rot, rot2.mul(1.1).clipByValue(0, 255)];
+  });
+}
+function embedAvg(x) {
+  const vs = views(x);
+  const e = tf.tidy(() => { const es = vs.map(v => { const z = model.infer(v, true).flatten(); return z.div(z.norm()); }); return tf.stack(es).mean(0); });
+  vs.forEach(v => v.dispose()); return e;
+}
 async function get(url) {
   for (let a = 0; a < 4; a++) {
     try { const r = await fetch(url); if (r.ok) return Buffer.from(await r.arrayBuffer()); if (r.status === 404) return null; } catch (e) {}
@@ -50,10 +74,10 @@ async function worker() {
   while (i < cards.length) {
     const c = cards[i++];
     if (fs.existsSync(file(c))) { done++; continue; }
-    const buf = await get(c.url);
+    const buf = await getImg(c);
     if (!buf) { fail++; continue; }
     try {
-      const e = tf.tidy(() => model.infer(tf.node.decodeImage(buf, 3), true).flatten());
+      const x = tf.node.decodeImage(buf, 3); const e = embedAvg(x); x.dispose();
       fs.writeFileSync(file(c), Buffer.from((await e.data()).buffer)); e.dispose(); done++;
     } catch (err) { fail++; }
     if ((done + fail) % 500 === 0) console.log(done + fail, '/', cards.length, 'fallidas', fail);
@@ -78,4 +102,21 @@ const cos = dot / Math.sqrt(na * nb);
 console.log('verificación de la copia del modelo, similitud =', cos.toFixed(6));
 if (!(cos > 0.999)) throw new Error('La copia del modelo no coincide');
 fs.writeFileSync(path.join(CACHE, 'ids.json'), JSON.stringify(ids));
+{
+  const N = ids.length, D = dim, all = new Float32Array(Buffer.concat(parts).buffer.slice(0));
+  for (let i = 0; i < N; i++) { let n = 0; for (let k = 0; k < D; k++) n += all[i * D + k] ** 2; n = Math.sqrt(n); for (let k = 0; k < D; k++) all[i * D + k] /= n; }
+  let ok = 0, tot = 0; const step = Math.max(1, Math.floor(N / 300));
+  for (let i = 0; i < N; i += step) {
+    const c = cards.find(z => z.k === ids[i][0] && z.num === ids[i][1]); const buf = c && await getImg(c); if (!buf) continue;
+    const q = tf.tidy(() => { const f = tf.node.decodeImage(buf, 3).toFloat(); const [h, w] = f.shape;
+      const ph = Math.round(h * 0.03), pw = Math.round(w * 0.03);
+      const p = tf.pad(tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 2.2), Math.round(w / 2.2)]), [h, w]), [[ph, ph], [pw, pw], [0, 0]], 50);
+      const r = tf.image.rotateWithOffset(p.expandDims(0), -0.025, 50).squeeze().mul(1.08).add(-6).clipByValue(0, 255);
+      const z = model.infer(r, true).flatten(); return z.div(z.norm()); });
+    const qa = await q.data(); q.dispose();
+    let best = -9, bi = -1; for (let j = 0; j < N; j++) { let s2 = 0; const o = j * D; for (let k = 0; k < D; k++) s2 += qa[k] * all[o + k]; if (s2 > best) { best = s2; bi = j; } }
+    tot++; if (bi === i) ok++;
+  }
+  console.log(`auto-prueba con fotos simuladas: ${ok}/${tot} aciertos (${(100 * ok / tot).toFixed(1)}%)`);
+}
 console.log('listo:', ids.length, 'huellas de', dim, 'números; sin imagen:', cards.length - ids.length);

@@ -116,11 +116,13 @@
     busy = false;
   }
   function handle(r) {
-    const thr = state.cfg.thr, margin = 0.02;
+    const thr = state.cfg.thr, gap = r.score - r.second;
     if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.score.toFixed(3)} / ${r.second.toFixed(3)}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
     else $('score').hidden = true;
-    guide.classList.toggle('seen', r.score > thr - 0.08);
-    if (r.score >= thr && r.score - r.second >= margin) {
+    guide.classList.toggle('seen', r.score > thr - 0.15);
+    // Segura si la coincidencia es alta, o media pero claramente mejor que la segunda opción.
+    const sure = (r.score >= thr && gap >= 0.02) || (r.score >= thr - 0.12 && gap >= 0.06);
+    if (sure) {
       low = 0;
       cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
       if (cand.n >= 3 && (armed || r.i !== lastAccepted)) { accept(r); armed = false; lastAccepted = r.i; }

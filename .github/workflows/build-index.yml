@@ -28,9 +28,11 @@ jobs:
         run: python3 tools/build_data.py /tmp/ptcg /tmp/tcgdex data
       - uses: actions/cache@v4
         with:
-          path: /tmp/cache/emb
-          key: emb-v1-${{ github.run_id }}
-          restore-keys: emb-v1-
+          path: |
+            /tmp/cache/emb2
+            /tmp/cache/img
+          key: emb-v2-${{ github.run_id }}
+          restore-keys: emb-v2-
       - name: Huellas de imagen
         run: |
           cd tools && npm install --no-audit --no-fund && cd ..

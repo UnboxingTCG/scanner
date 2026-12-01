@@ -25,6 +25,15 @@ const imgDir = path.join(CACHE, 'img');
 fs.mkdirSync(imgDir, { recursive: true });
 fs.mkdirSync(embDir, { recursive: true });
 const file = c => path.join(embDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.f32`);
+// Huella de la ilustración: mismo recorte relativo que usa la app (js/recog.js → ART).
+const ART = { x: 0.08, y: 0.11, w: 0.84, h: 0.37 };
+const artDir = path.join(CACHE, 'art1');
+fs.mkdirSync(artDir, { recursive: true });
+const afile = c => path.join(artDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.f32`);
+function artCrop(x) {
+  const [h, w] = x.shape;
+  return tf.slice(x, [Math.round(h * ART.y), Math.round(w * ART.x), 0], [Math.round(h * ART.h), Math.round(w * ART.w), 3]);
+}
 const imgFile = c => path.join(imgDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.img`);
 async function getImg(c) {
   if (fs.existsSync(imgFile(c))) return fs.readFileSync(imgFile(c));
@@ -62,12 +71,15 @@ let done = 0, fail = 0, i = 0, firstErr = null;
 async function worker() {
   while (i < mine.length) {
     const c = mine[i++];
-    if (fs.existsSync(file(c))) { done++; continue; }
+    const hasF = fs.existsSync(file(c)), hasA = fs.existsSync(afile(c));
+    if (hasF && hasA) { done++; continue; }
     const buf = await getImg(c);
     if (!buf) { fail++; continue; }
     try {
-      const x = tf.node.decodeImage(buf, 3); const e = embedAvg(x); x.dispose();
-      fs.writeFileSync(file(c), Buffer.from((await e.data()).buffer)); e.dispose(); done++;
+      const x = tf.node.decodeImage(buf, 3);
+      if (!hasF) { const e = embedAvg(x); fs.writeFileSync(file(c), Buffer.from((await e.data()).buffer)); e.dispose(); }
+      if (!hasA) { const ac = artCrop(x); const e = embedAvg(ac); ac.dispose(); fs.writeFileSync(afile(c), Buffer.from((await e.data()).buffer)); e.dispose(); }
+      x.dispose(); done++;
     } catch (err) { fail++; if (!firstErr) { firstErr = err; console.log('ERROR en', c.k, c.num, '→', err.message); } }
     if (done === 0 && fail >= 30) throw new Error('Las primeras 30 cartas fallaron: ' + (firstErr && firstErr.message));
     if ((done + fail) % 500 === 0) console.log(done + fail, '/', mine.length, 'fallidas', fail);
@@ -93,14 +105,15 @@ console.log('modelo copiado:', got, 'bytes de pesos (esperados', expected + ')')
 if (got < expected * 0.9) throw new Error('Los pesos del modelo están incompletos');
 
 
-const ids = [], parts = [];
+const ids = [], parts = [], aparts = [];
 let dim = 0;
 for (const c of cards) {
-  if (!fs.existsSync(file(c))) continue;
+  if (!fs.existsSync(file(c)) || !fs.existsSync(afile(c))) continue;
   const b = fs.readFileSync(file(c)); dim = b.length / 4;
-  ids.push([c.k, c.num]); parts.push(b);
+  ids.push([c.k, c.num]); parts.push(b); aparts.push(fs.readFileSync(afile(c)));
 }
 fs.writeFileSync(path.join(CACHE, 'emb.f32'), Buffer.concat(parts));
+fs.writeFileSync(path.join(CACHE, 'art.f32'), Buffer.concat(aparts));
 // Verificación: la copia local del modelo debe dar la misma huella que el modelo de TF Hub.
 const local = await mobilenet.load({ version: 2, alpha: 1.0, modelUrl: 'file://' + path.join(MD, 'model.json'), inputRange: [0, 1] });
 const probe = cards.find(c => fs.existsSync(file(c)));
@@ -112,20 +125,23 @@ console.log('verificación de la copia del modelo, similitud =', cos.toFixed(6))
 if (!(cos > 0.999)) throw new Error('La copia del modelo no coincide');
 fs.writeFileSync(path.join(CACHE, 'ids.json'), JSON.stringify(ids));
 {
-  const N = ids.length, D = dim, all = new Float32Array(Buffer.concat(parts).buffer.slice(0));
-  for (let i = 0; i < N; i++) { let n = 0; for (let k = 0; k < D; k++) n += all[i * D + k] ** 2; n = Math.sqrt(n); for (let k = 0; k < D; k++) all[i * D + k] /= n; }
-  let ok = 0, tot = 0; const step = Math.max(1, Math.floor(N / 300));
+  const N = ids.length, D = dim;
+  const norm = buf => { const A = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)); for (let i = 0; i < N; i++) { let n = 0; for (let k = 0; k < D; k++) n += A[i * D + k] ** 2; n = Math.sqrt(n); for (let k = 0; k < D; k++) A[i * D + k] /= n; } return A; };
+  const F = norm(Buffer.concat(parts)), A = norm(Buffer.concat(aparts));
+  let okF = 0, okA = 0, okC = 0, tot = 0; const step = Math.max(1, Math.floor(N / 300));
+  const embN = t => { const z = model.infer(t, true).flatten(); return z.div(z.norm()); };
   for (let i = 0; i < N; i += step) {
     const c = cards.find(z => z.k === ids[i][0] && z.num === ids[i][1]); const buf = c && await getImg(c); if (!buf) continue;
-    const q = tf.tidy(() => { const f = tf.cast(tf.node.decodeImage(buf, 3), 'float32'); const [h, w] = f.shape;
-      const ph = Math.round(h * 0.03), pw = Math.round(w * 0.03);
-      const b = tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 2.2), Math.round(w / 2.2)]), [h - 2 * ph, w - 2 * pw]);
-      const r = tf.pad(b, [[ph + 3, ph - 3], [pw, pw], [0, 0]], 50).mul(1.08).add(-6).clipByValue(0, 255);
-      const z = model.infer(r, true).flatten(); return z.div(z.norm()); });
-    const qa = await q.data(); q.dispose();
-    let best = -9, bi = -1; for (let j = 0; j < N; j++) { let s2 = 0; const o = j * D; for (let k = 0; k < D; k++) s2 += qa[k] * all[o + k]; if (s2 > best) { best = s2; bi = j; } }
-    tot++; if (bi === i) ok++;
+    const [qf, qa] = tf.tidy(() => { const f = tf.cast(tf.node.decodeImage(buf, 3), 'float32'); const [h, w] = f.shape;
+      const b2 = tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 2.2), Math.round(w / 2.2)]), [h, w]).mul(1.08).add(-6).clipByValue(0, 255);
+      return [embN(b2), embN(artCrop(b2))]; });
+    const fa = await qf.data(), aa = await qa.data(); qf.dispose(); qa.dispose();
+    let bF = -9, iF = -1, bA = -9, iA = -1, bC = -9, iC = -1;
+    for (let j = 0; j < N; j++) { let sf = 0, sa = 0; const o = j * D; for (let k = 0; k < D; k++) { sf += fa[k] * F[o + k]; sa += aa[k] * A[o + k]; }
+      if (sf > bF) { bF = sf; iF = j; } if (sa > bA) { bA = sa; iA = j; } if (sf + sa > bC) { bC = sf + sa; iC = j; } }
+    tot++; if (iF === i) okF++; if (iA === i) okA++; if (iC === i) okC++;
   }
-  console.log(`auto-prueba con fotos simuladas: ${ok}/${tot} aciertos (${(100 * ok / tot).toFixed(1)}%)`);
+  const pct = x => (100 * x / tot).toFixed(1) + '%';
+  console.log(`auto-prueba con fotos simuladas (${tot}): carta completa ${pct(okF)} · ilustración ${pct(okA)} · combinadas ${pct(okC)}`);
 }
 console.log('listo:', ids.length, 'huellas de', dim, 'números; sin imagen:', cards.length - ids.length);

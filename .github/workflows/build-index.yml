@@ -25,6 +25,7 @@ jobs:
         with:
           path: |
             /tmp/cache/emb2
+            /tmp/cache/art1
             /tmp/cache/img
           key: emb-v3-${{ matrix.shard }}-${{ github.run_id }}
           restore-keys: emb-v3-${{ matrix.shard }}-
@@ -33,7 +34,12 @@ jobs:
           cd tools && npm install --no-audit --no-fund && cd ..
           SHARD=${{ matrix.shard }}/8 ONLY_EMB=1 node tools/build_index.mjs /tmp/ptcg . /tmp/cache
       - uses: actions/upload-artifact@v4
-        with: { name: 'emb-${{ matrix.shard }}', path: /tmp/cache/emb2, retention-days: 1 }
+        with:
+          name: 'emb-${{ matrix.shard }}'
+          retention-days: 1
+          path: |
+            /tmp/cache/emb2
+            /tmp/cache/art1
   indice:
     needs: huellas
     runs-on: ubuntu-latest
@@ -52,7 +58,7 @@ jobs:
       - name: Datos de cartas (variantes y nombres por idioma)
         run: python3 tools/build_data.py /tmp/ptcg /tmp/tcgdex data
       - uses: actions/download-artifact@v4
-        with: { pattern: 'emb-*', path: /tmp/cache/emb2, merge-multiple: true }
+        with: { pattern: 'emb-*', path: /tmp/cache, merge-multiple: true }
       - name: Unir huellas, copiar modelo y auto-prueba
         run: |
           cd tools && npm install --no-audit --no-fund && cd ..
@@ -60,7 +66,8 @@ jobs:
       - name: Índice comprimido
         run: |
           pip install numpy
-          python3 tools/pca.py /tmp/cache index 128
+          python3 tools/pca.py /tmp/cache index 128 emb
+          python3 tools/pca.py /tmp/cache index 128 art
       - name: Guardar en el repositorio
         run: |
           git config user.name "github-actions"

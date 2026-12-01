@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#d7261e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Unboxing Scanner">
+<title>UnboxingTCG Scanner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="bar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span><b>Unboxing</b>TCG</span></div>
+    <span id="count" class="pill">0 pendientes</span>
+  </header>
+
+  <!-- ESCANEAR -->
+  <section id="v-scan" class="view on">
+    <div class="cam" id="cam">
+      <video id="video" playsinline muted></video>
+      <div class="guide" id="guide"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><span id="hint">Pon la carta dentro del marco</span></div>
+      <div class="flash" id="flash"></div>
+      <p class="score" id="score" hidden></p>
+      <div class="start" id="start">
+        <div class="start-in">
+          <h1>Escanear cartas</h1>
+          <p id="startMsg">La app reconoce la carta sola, suena un pitido y pasas a la siguiente.</p>
+          <button id="btnStart" class="big">Abrir cámara</button>
+        </div>
+      </div>
+    </div>
+    <div class="session">
+      <label class="field"><span>Idioma de la tanda</span><select id="sLang"></select></label>
+      <label class="field"><span>Edición</span><select id="sSet"><option value="">Todas</option></select></label>
+      <label class="toggle"><input type="checkbox" id="sRev"><span>Tanda de reverse</span></label>
+    </div>
+    <div class="last" id="last" hidden>
+      <img id="lImg" alt="">
+      <div class="lInfo">
+        <p class="lName" id="lName"></p>
+        <p class="lMeta" id="lMeta"></p>
+        <div class="chips" id="lVars"></div>
+        <p class="lNote" id="lNote"></p>
+      </div>
+      <div class="lQty"><button id="lPlus" aria-label="Una más">+</button><output id="lQ">1</output><button id="lMinus" aria-label="Una menos">−</button></div>
+    </div>
+  </section>
+
+  <!-- INVENTARIO -->
+  <section id="v-inv" class="view">
+    <div class="pad">
+      <div class="head"><h2>Por subir a eBay</h2><span id="invSum" class="muted"></span></div>
+      <input id="invSearch" class="search" placeholder="Buscar carta o edición">
+      <p id="invEmpty" class="empty">Todavía no hay cartas escaneadas.</p>
+      <div id="invList"></div>
+      <div class="row gap">
+        <button id="btnScansCsv" class="ghost">Descargar escaneos (CSV)</button>
+        <button id="btnBackup" class="ghost">Respaldo</button>
+        <label class="ghost file">Restaurar respaldo<input type="file" id="fRestore" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- EBAY -->
+  <section id="v-ebay" class="view">
+    <div class="pad">
+      <h2>Actualizar eBay</h2>
+      <ol class="steps">
+        <li>
+          <h3>Sube el informe de publicaciones activas</h3>
+          <p class="muted">En eBay: Seller Hub → Informes → Descargas → <b>Todas las publicaciones activas</b>. Así la app parte del stock real y no pisa tus ventas.</p>
+          <label class="primary file">Elegir informe (.csv)<input type="file" id="fReport" accept=".csv,text/csv" hidden></label>
+          <p id="repInfo" class="info"></p>
+        </li>
+        <li>
+          <h3>Revisa stock y precios</h3>
+          <p class="muted">Precio = mercado de TCGplayer de esa variante; español y Latinoamérica −20%, portugués −50%; bajo US$0.99 queda en 0.99, sobre eso +10%.</p>
+          <button id="btnCalc" class="primary">Calcular cambios</button>
+          <p id="calcInfo" class="info"></p>
+          <div id="changes"></div>
+        </li>
+        <li>
+          <h3>Descarga el CSV y súbelo a eBay</h3>
+          <p class="muted">Seller Hub → Informes → Cargas → Subir plantilla. Las publicaciones nuevas salen como prueba (VerifyAdd) hasta que actives "Publicar de verdad" en Ajustes.</p>
+          <button id="btnCsv" class="primary" disabled>Descargar CSV para eBay</button>
+          <button id="btnDone" class="ghost" disabled>Ya lo subí: vaciar pendientes</button>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="v-set" class="view">
+    <div class="pad">
+      <h2>Ajustes</h2>
+      <div class="card">
+        <h3>Reconocimiento</h3>
+        <label class="field"><span>Seguridad para aceptar una carta: <b id="thrV"></b></span><input type="range" id="thr" min="0.50" max="0.95" step="0.01"></label>
+        <label class="toggle"><input type="checkbox" id="optScore"><span>Mostrar puntaje en la cámara</span></label>
+        <label class="toggle"><input type="checkbox" id="optSound"><span>Pitido al reconocer</span></label>
+        <label class="toggle"><input type="checkbox" id="optVib"><span>Vibrar al reconocer</span></label>
+        <p id="idxInfo" class="info"></p>
+      </div>
+      <div class="card">
+        <h3>Claude para normal / reverse (opcional)</h3>
+        <p class="muted">Solo se usa cuando una carta puede ser normal o reverse. Sin clave, queda en la variante base y la cambias con un toque. La clave queda guardada solo en este celular.</p>
+        <label class="field"><span>Clave de API de Anthropic</span><input id="keyAnt" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      </div>
+      <div class="card">
+        <h3>Precios</h3>
+        <label class="field"><span>Clave de pokemontcg.io (opcional, evita límites)</span><input id="keyPtcg" type="password" autocomplete="off"></label>
+      </div>
+      <div class="card">
+        <h3>Publicaciones nuevas en eBay</h3>
+        <p class="muted">Para crear las publicaciones por idioma o reverse que aún no existen. Los nombres de políticas están en Seller Hub → Cuenta → Políticas comerciales.</p>
+        <label class="field"><span>Política de envío</span><input id="polShip"></label>
+        <label class="field"><span>Política de devoluciones</span><input id="polRet"></label>
+        <label class="field"><span>Política de pago</span><input id="polPay"></label>
+        <label class="field"><span>Ciudad</span><input id="locCity"></label>
+        <label class="toggle"><input type="checkbox" id="optLive"><span>Publicar de verdad (sin esto, salen como prueba VerifyAdd)</span></label>
+      </div>
+      <p class="muted small">Datos de cartas: pokemon-tcg-data y TCGdex. Precios: pokemontcg.io (TCGplayer). App no oficial; no está asociada a The Pokémon Company.</p>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button data-v="scan" class="on"><svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><rect x="8" y="7" width="8" height="10" rx="1.5"/></svg>Escanear</button>
+    <button data-v="inv"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="11" height="15" rx="2"/><path d="M9 3h9a2 2 0 0 1 2 2v12"/></svg>Inventario</button>
+    <button data-v="ebay"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>eBay</button>
+    <button data-v="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Ajustes</button>
+  </nav>
+</div>
+<div id="toast" class="toast" hidden><span id="tMsg"></span><button id="tUndo">Deshacer</button></div>
+<canvas id="cv" hidden></canvas>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<script src="js/recog.js"></script>
+<script src="js/ebay.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

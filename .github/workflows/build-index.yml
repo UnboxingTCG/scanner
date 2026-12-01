@@ -1,0 +1,48 @@
+# Prepara los datos de cartas y el índice de imágenes, y los guarda en el repositorio.
+# Corre al subir cambios a tools/, a mano (Actions → Run workflow) y cada lunes para ediciones nuevas.
+name: Preparar índice de cartas
+on:
+  workflow_dispatch:
+  schedule: [{ cron: '0 9 * * 1' }]
+  push:
+    paths: ['tools/**', '.github/workflows/build-index.yml']
+permissions:
+  contents: write
+concurrency: { group: index, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Descargar bases de datos de cartas
+        run: |
+          git clone --depth 1 https://github.com/PokemonTCG/pokemon-tcg-data.git /tmp/ptcg
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/tcgdex/cards-database.git /tmp/tcgdex
+          cd /tmp/tcgdex && git sparse-checkout set data
+      - name: Datos de cartas (variantes y nombres por idioma)
+        run: python3 tools/build_data.py /tmp/ptcg /tmp/tcgdex data
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/cache/emb
+          key: emb-v1-${{ github.run_id }}
+          restore-keys: emb-v1-
+      - name: Huellas de imagen
+        run: |
+          cd tools && npm install --no-audit --no-fund && cd ..
+          node tools/build_index.mjs /tmp/ptcg . /tmp/cache
+      - name: Índice comprimido
+        run: |
+          pip install numpy
+          python3 tools/pca.py /tmp/cache index 128
+      - name: Guardar en el repositorio
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data index model
+          git diff --cached --quiet || git commit -m "Actualizar datos e índice de cartas"
+          git push

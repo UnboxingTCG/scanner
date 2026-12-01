@@ -1,0 +1,2 @@
+{ "name": "utcg-index", "private": true, "type": "module",
+  "dependencies": { "@tensorflow/tfjs-node": "4.22.0", "@tensorflow-models/mobilenet": "2.1.1" } }

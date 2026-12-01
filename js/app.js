@@ -1,0 +1,347 @@
+/* UnboxingTCG Scanner — lógica de la app. */
+(() => {
+  const $ = id => document.getElementById(id);
+  const S = window.Shop, R = window.Recog;
+  const KEY = 'utcg1';
+  const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
+  let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
+  let state = load();
+  let report = null, planRes = null, last = null, toastT = null;
+
+  // ---------- estado ----------
+  function load() {
+    let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    s = s || {};
+    s.items = s.items || {};
+    s.cfg = Object.assign({ thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false }, s.cfg || {});
+    s.sess = Object.assign({ lang: 'en', set: '', rev: false }, s.sess || {});
+    return s;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('No se pudo guardar en el celular. Descarga un respaldo.'); } }
+  const ikey = (k, num, v, lang) => [k, S.normN(num), v, lang].join('|');
+
+  // ---------- datos ----------
+  async function loadData() {
+    const [sets, cards] = await Promise.all([fetch('data/sets.json').then(r => r.json()), fetch('data/cards.json').then(r => r.json())]);
+    SETS = sets; byK = Object.fromEntries(sets.map(s => [s.k, s])); CARDS = cards;
+    for (const k in cards) { const m = {}; cards[k].forEach(r => { const n = S.normN(r[0]); (m[n] = m[n] || []).push(r); }); cardIdx[k] = m; }
+  }
+  const row = (k, num) => (cardIdx[k] && cardIdx[k][S.normN(num)] || [])[0] || null;
+  function img(k, num, big) {
+    const r = row(k, num), s = byK[k];
+    if (r && r[7] && big) return r[7];
+    if (!s) return '';
+    return s.im === 's' ? `https://images.scrydex.com/pokemon/${k}-${num}/${big ? 'large' : 'small'}` : `https://images.pokemontcg.io/${k}/${num}${big ? '_hires' : ''}.png`;
+  }
+  function names(r, lang) { if (!r) return ''; return (lang === 'es' && r[4]) || (lang === 'la' && (r[5] || r[4])) || (lang === 'pt' && r[6]) || r[1]; }
+  function variants(r, set) {
+    let v = r && r[3] && r[3].length ? r[3].slice() : null;
+    if (!v) {
+      const rar = (r && r[2] || '').toLowerCase(), modern = set && set.y >= 2002;
+      if (/^(common|uncommon|rare)$/.test(rar)) v = modern ? ['normal', 'reverse'] : ['normal'];
+      else if (rar === 'rare holo') v = modern ? ['holo', 'reverse'] : ['holo'];
+      else v = ['holo'];
+    }
+    const prim = v.filter(x => !EXOTIC.test(x)), ex = v.filter(x => EXOTIC.test(x));
+    const order = x => x === 'normal' ? 0 : x === 'holo' ? 1 : x === 'reverse' ? 2 : 3;
+    prim.sort((a, b) => order(a) - order(b));
+    return { all: [...prim, ...ex], prim: prim.length ? prim : v, base: v.includes('normal') ? 'normal' : v.includes('holo') ? 'holo' : (prim[0] || v[0]) };
+  }
+  function decide(vs, obs) {
+    const p = String(obs.pattern || '').toLowerCase();
+    if (p && p !== 'none' && vs.all.includes('reverse-' + p)) return 'reverse-' + p;
+    if (!vs.all.includes('reverse')) return vs.base;
+    const art = obs.artwork_foil === true, body = obs.body_foil === true;
+    if (vs.base === 'holo') return art ? 'holo' : body ? 'reverse' : 'holo';
+    return art || body ? 'reverse' : vs.base;
+  }
+
+  // ---------- vistas ----------
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => show(b.dataset.v));
+  function show(v) {
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
+    if (v === 'inv') renderInv();
+    if (v !== 'scan') pauseLoop(); else resumeLoop();
+  }
+
+  // ---------- sesión ----------
+  function fillSelects() {
+    for (const [k, v] of Object.entries(S.LANGS)) $('sLang').add(new Option(v.n, k));
+    let g = null, lastS = '';
+    for (const s of SETS) { if (s.s !== lastS) { g = document.createElement('optgroup'); g.label = s.s; $('sSet').append(g); lastS = s.s; } g.append(new Option(s.n + (s.c ? ' (' + s.c + ')' : ''), s.k)); }
+    $('sLang').value = state.sess.lang; $('sSet').value = state.sess.set; $('sRev').checked = state.sess.rev;
+    $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); };
+    $('sSet').onchange = () => { state.sess.set = $('sSet').value; save(); };
+    $('sRev').onchange = () => { state.sess.rev = $('sRev').checked; save(); };
+  }
+
+  // ---------- cámara y reconocimiento ----------
+  const video = $('video'), guide = $('guide'), cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+  cv.width = 224; cv.height = 224;
+  let running = false, busy = false, timer = null, audio = null;
+  let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0;
+
+  $('btnStart').onclick = async () => {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+    $('startMsg').textContent = 'Abriendo cámara…';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      video.srcObject = stream; await video.play();
+    } catch (e) { $('startMsg').textContent = 'No se pudo abrir la cámara. Revisa el permiso de cámara del navegador para esta página.'; return; }
+    if (!R.ready) {
+      try { await R.load(m => $('startMsg').textContent = m); updIdx(); }
+      catch (e) { $('startMsg').textContent = 'El índice de imágenes todavía no está listo (GitHub lo prepara después de cada actualización). Vuelve a intentar en unos minutos.'; return; }
+    }
+    $('start').hidden = true; running = true; navigator.storage?.persist?.(); tick();
+  };
+  function pauseLoop() { clearTimeout(timer); timer = null; }
+  function resumeLoop() { if (running && !timer) tick(); }
+  function cropRect() {
+    const vr = video.getBoundingClientRect(), gr = guide.getBoundingClientRect(), vw = video.videoWidth, vh = video.videoHeight;
+    const sc = Math.max(vr.width / vw, vr.height / vh), ox = (vr.width - vw * sc) / 2, oy = (vr.height - vh * sc) / 2;
+    return { x: (gr.left - vr.left - ox) / sc, y: (gr.top - vr.top - oy) / sc, w: gr.width / sc, h: gr.height / sc };
+  }
+  async function tick() {
+    timer = setTimeout(tick, 280);
+    if (busy || !running || !video.videoWidth || document.hidden) return;
+    busy = true;
+    try {
+      const c = cropRect();
+      ctx.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, 224, 224);
+      const q = await R.embed(cv);
+      const r = R.search(q, state.sess.set);
+      handle(r);
+    } catch (e) { console.error(e); }
+    busy = false;
+  }
+  function handle(r) {
+    const thr = state.cfg.thr, margin = 0.02;
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.score.toFixed(3)} / ${r.second.toFixed(3)}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
+    else $('score').hidden = true;
+    guide.classList.toggle('seen', r.score > thr - 0.08);
+    if (r.score >= thr && r.score - r.second >= margin) {
+      low = 0;
+      cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
+      if (cand.n >= 3 && (armed || r.i !== lastAccepted)) { accept(r); armed = false; lastAccepted = r.i; }
+    } else {
+      cand = { i: -1, n: 0 };
+      if (++low >= 3) armed = true;
+    }
+  }
+  function beep() {
+    if (state.cfg.vib && navigator.vibrate) navigator.vibrate(70);
+    if (!state.cfg.sound || !audio) return;
+    try {
+      audio.resume();
+      const t = audio.currentTime;
+      [[1046, 0], [1568, 0.09]].forEach(([f, d]) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(0.35, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.13);
+        o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + 0.15);
+      });
+    } catch (e) {}
+  }
+  function accept(r) {
+    const [k, num] = r.id, set = byK[k], cr = row(k, num);
+    const vs = variants(cr, set), lang = state.sess.lang;
+    const ambiguous = vs.prim.length > 1;
+    let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
+    add(k, num, v, lang, 1);
+    last = { k, num, v, lang, vs, ambiguous };
+    beep();
+    guide.classList.add('hit'); setTimeout(() => guide.classList.remove('hit'), 600);
+    $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
+    renderLast('');
+    if (ambiguous && state.cfg.keyAnt && !state.sess.rev) askClaude(last);
+  }
+  function add(k, num, v, lang, n) {
+    const id = ikey(k, num, v, lang), cur = state.items[id];
+    const q = (cur ? cur.qty : 0) + n;
+    if (q <= 0) delete state.items[id];
+    else state.items[id] = { k, num: String(num), v, lang, qty: q, ts: Date.now() };
+    save(); updCount();
+  }
+  function setVariant(nv) {
+    if (!last || nv === last.v) return;
+    const cur = state.items[ikey(last.k, last.num, last.v, last.lang)]; const n = 1;
+    add(last.k, last.num, last.v, last.lang, -n); add(last.k, last.num, nv, last.lang, n);
+    last.v = nv; renderLast('');
+  }
+  function renderLast(note) {
+    if (!last) { $('last').hidden = true; return; }
+    const set = byK[last.k], cr = row(last.k, last.num);
+    $('last').hidden = false;
+    $('lImg').src = img(last.k, last.num, false); $('lImg').alt = cr ? cr[1] : '';
+    $('lName').textContent = names(cr, last.lang);
+    $('lMeta').textContent = [set ? set.n : last.k, S.numFmt(set || {}, last.num), cr ? cr[2] : '', S.LANGS[last.lang]?.n].filter(Boolean).join(' · ');
+    const box = $('lVars'); box.replaceChildren();
+    for (const x of last.vs.all) {
+      const b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
+      b.textContent = S.vLabel(x); b.setAttribute('aria-pressed', String(x === last.v)); b.onclick = () => setVariant(x);
+      box.append(b);
+    }
+    const it = state.items[ikey(last.k, last.num, last.v, last.lang)];
+    $('lQ').textContent = it ? it.qty : 0;
+    $('lNote').textContent = note;
+  }
+  $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1); renderLast($('lNote').textContent); } };
+  $('lMinus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, -1); renderLast($('lNote').textContent); } };
+
+  async function askClaude(item) {
+    const c = cropRect(), big = document.createElement('canvas');
+    big.width = 630; big.height = 880;
+    big.getContext('2d').drawImage(video, c.x, c.y, c.w, c.h, 0, 0, 630, 880);
+    const b64 = big.toDataURL('image/jpeg', 0.85).split(',')[1];
+    const cr = row(item.k, item.num);
+    renderLast('Revisando el brillo con Claude…');
+    const prompt = `This photo shows the Pokémon TCG card "${cr ? cr[1] : ''}" (rarity: ${cr ? cr[2] : 'unknown'}). Report only what shines (holographic foil: rainbow sheen, sparkle) in the reflections:\n- artwork_foil: true if the illustration itself, inside the artwork window, has foil.\n- body_foil: true if the card face outside the artwork (background, attack and text area) has foil. Ignore a plain silver or yellow border.\n- pattern: "pokeball", "masterball" or "energy" if the foil shows that repeating pattern, otherwise "none".\nReply with only JSON: {"artwork_foil":false,"body_foil":true,"pattern":"none"}`;
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': state.cfg.keyAnt, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 120, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }] })
+      });
+      if (!r.ok) throw new Error(r.status === 401 ? 'clave inválida' : 'error ' + r.status);
+      const j = await r.json();
+      const txt = (j.content || []).map(x => x.text || '').join('');
+      const obs = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+      const nv = decide(item.vs, obs);
+      if (last === item) { setVariant(nv); renderLast(''); }
+      else if (nv !== item.v) { add(item.k, item.num, item.v, item.lang, -1); add(item.k, item.num, nv, item.lang, 1); item.v = nv; }
+    } catch (e) { if (last === item) renderLast('Claude no respondió (' + e.message + '). Revisa la variante.'); }
+  }
+
+  // ---------- toast ----------
+  function toast(msg, undo) {
+    $('tMsg').textContent = msg; $('toast').hidden = false; $('tUndo').hidden = !undo;
+    $('tUndo').onclick = () => { $('toast').hidden = true; undo && undo(); };
+    clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 5000);
+  }
+  function updCount() {
+    const n = Object.values(state.items).reduce((a, x) => a + x.qty, 0);
+    $('count').textContent = n === 1 ? '1 pendiente' : n + ' pendientes';
+  }
+
+  // ---------- inventario ----------
+  function itemsList() { return Object.entries(state.items).map(([id, x]) => ({ id, ...x })); }
+  function renderInv() {
+    const q = S.normT($('invSearch').value);
+    const order = k => { const i = SETS.findIndex(s => s.k === k); return i < 0 ? 999 : i; };
+    const list = itemsList().filter(x => {
+      if (!q) return true; const cr = row(x.k, x.num), s = byK[x.k];
+      return S.normT((cr ? cr[1] + names(cr, x.lang) : '') + (s ? s.n + s.c : '')).includes(q);
+    }).sort((a, b) => order(a.k) - order(b.k) || (parseInt(a.num) || 0) - (parseInt(b.num) || 0));
+    const units = itemsList().reduce((a, x) => a + x.qty, 0);
+    $('invSum').textContent = units ? `${units} cartas · ${itemsList().length} líneas` : '';
+    $('invEmpty').hidden = list.length > 0;
+    const box = $('invList'); box.replaceChildren();
+    let g = null, gk = '';
+    for (const x of list) {
+      if (x.k !== gk) { gk = x.k; g = document.createElement('div'); g.className = 'grp'; const h = document.createElement('h4'); h.textContent = byK[x.k] ? byK[x.k].n + (byK[x.k].c ? ' (' + byK[x.k].c + ')' : '') : x.k; g.append(h); box.append(g); }
+      const cr = row(x.k, x.num), set = byK[x.k];
+      const el = document.createElement('div'); el.className = 'it';
+      const im = document.createElement('img'); im.loading = 'lazy'; im.src = img(x.k, x.num, false); im.alt = '';
+      const info = document.createElement('div');
+      const n = document.createElement('div'); n.className = 'itn'; n.textContent = names(cr, x.lang) || x.num;
+      const m = document.createElement('div'); m.className = 'itm'; m.textContent = [S.numFmt(set || {}, x.num), cr ? cr[2] : ''].filter(Boolean).join(' · ');
+      const tags = document.createElement('div'); tags.className = 'tags';
+      const t1 = document.createElement('span'); t1.className = 'tag' + (x.v.startsWith('reverse') ? ' r' : ''); t1.textContent = S.vLabel(x.v); tags.append(t1);
+      if (x.lang !== 'en') { const t2 = document.createElement('span'); t2.className = 'tag l'; t2.textContent = S.LANGS[x.lang]?.n || x.lang; tags.append(t2); }
+      info.append(n, m, tags);
+      const qd = document.createElement('div'); qd.className = 'itq';
+      const mi = document.createElement('button'); mi.className = 'qb'; mi.textContent = '−'; mi.setAttribute('aria-label', 'Quitar una');
+      const o = document.createElement('output'); o.textContent = x.qty;
+      const pl = document.createElement('button'); pl.className = 'qb'; pl.textContent = '+'; pl.setAttribute('aria-label', 'Sumar una');
+      mi.onclick = () => { add(x.k, x.num, x.v, x.lang, -1); renderInv(); };
+      pl.onclick = () => { add(x.k, x.num, x.v, x.lang, 1); renderInv(); };
+      qd.append(mi, o, pl);
+      el.append(im, info, qd); g.append(el);
+    }
+  }
+  $('invSearch').oninput = renderInv;
+  function download(name, text, type) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/csv;charset=utf-8' }));
+    a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  $('btnScansCsv').onclick = () => {
+    const rows = itemsList().map(x => { const cr = row(x.k, x.num), s = byK[x.k]; return { Edicion: s ? s.n : x.k, Codigo: s ? s.c : '', Numero: S.numFmt(s || {}, x.num), Carta: cr ? cr[1] : '', Rareza: cr ? cr[2] : '', Variante: S.vLabel(x.v), Idioma: S.LANGS[x.lang]?.n || x.lang, Cantidad: x.qty }; });
+    download(`escaneos-${stamp()}.csv`, S.toCSV(['Edicion', 'Codigo', 'Numero', 'Carta', 'Rareza', 'Variante', 'Idioma', 'Cantidad'], rows));
+  };
+  $('btnBackup').onclick = () => download(`respaldo-unboxing-${stamp()}.json`, JSON.stringify({ app: 'utcg', v: 1, items: state.items, cfg: Object.assign({}, state.cfg, { keyAnt: '', keyPtcg: '' }) }), 'application/json');
+  $('fRestore').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (j.app !== 'utcg' || !j.items) throw 0; if (!confirm('¿Reemplazar las cartas pendientes por las del respaldo?')) return; state.items = j.items; save(); updCount(); renderInv(); toast('Respaldo restaurado'); }
+    catch (err) { toast('Ese archivo no es un respaldo de esta app.'); }
+  };
+
+  // ---------- eBay ----------
+  function info(id, msg, cls) { const e = $(id); e.textContent = msg; e.className = 'info' + (cls ? ' ' + cls : ''); }
+  $('fReport').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      report = S.parseReport(await f.text(), SETS);
+      info('repInfo', `Leí ${report.listings.length} publicaciones (${report.ok} de Pick Your Card, ${report.withVars} con variantes).` + (report.ok ? '' : ' No reconocí ninguna publicación Pick Your Card: revisa que sea el informe correcto.'), report.ok ? 'ok' : 'err');
+    } catch (err) { report = null; info('repInfo', err.message, 'err'); }
+  };
+  $('btnCalc').onclick = async () => {
+    const items = itemsList();
+    if (!items.length) { info('calcInfo', 'No hay cartas pendientes.', 'err'); return; }
+    if (!report && !confirm('No subiste el informe de eBay. Sin él, el stock que se publica es solo lo escaneado y puede pisar ventas. ¿Seguir igual?')) return;
+    info('calcInfo', 'Buscando precios…'); $('btnCalc').disabled = true;
+    try {
+      planRes = await S.plan(items.map(x => { const cr = row(x.k, x.num); return { k: x.k, num: x.num, name: cr ? cr[1] : x.num, rar: cr ? cr[2] : '', variant: x.v, lang: x.lang, qty: x.qty, img: img(x.k, x.num, true) }; }), report, SETS, { ptcgKey: state.cfg.keyPtcg });
+      renderPlan();
+      $('btnCsv').disabled = false; $('btnDone').disabled = false;
+    } catch (err) { info('calcInfo', 'No se pudieron calcular: ' + err.message, 'err'); }
+    $('btnCalc').disabled = false;
+  };
+  function renderPlan() {
+    const rs = planRes.rows;
+    const nl = new Set(rs.filter(r => r.isNewListing).map(r => S.title(r.set, r.it.lang, r.group)));
+    info('calcInfo', `${rs.length} cartas: ${rs.filter(r => !r.isNewListing).length} en publicaciones existentes` + (nl.size ? `, ${rs.filter(r => r.isNewListing).length} en ${nl.size} publicación(es) nueva(s)` : '') + (planRes.warn.length ? '. ' + planRes.warn.join(' ') : '.'), planRes.warn.length ? 'err' : 'ok');
+    const t = document.createElement('table'); t.className = 'tbl';
+    t.innerHTML = '<thead><tr><th>Carta</th><th class="n">Stock</th><th class="n">Mercado</th><th class="n">Precio</th></tr></thead>';
+    const tb = document.createElement('tbody');
+    for (const r of rs) {
+      const tr = document.createElement('tr');
+      const a = document.createElement('td'); a.textContent = `${r.it.name} ${S.numFmt(r.set, r.it.num)} · ${S.vLabel(r.it.variant)}${r.it.lang !== 'en' ? ' · ' + S.LANGS[r.it.lang].n : ''}${r.isNewListing ? ' (nueva publicación)' : r.isNewVar ? ' (variante nueva)' : ''}`;
+      const b = document.createElement('td'); b.className = 'n'; b.textContent = `${r.cur} → ${r.cur + r.it.qty}`;
+      const c = document.createElement('td'); c.className = 'n'; c.textContent = r.base ? '$' + r.base.toFixed(2) : '—';
+      const d = document.createElement('td'); d.className = 'n'; d.textContent = '$' + r.price.toFixed(2);
+      tr.append(a, b, c, d); tb.append(tr);
+    }
+    t.append(tb); $('changes').replaceChildren(t);
+  }
+  $('btnCsv').onclick = () => {
+    if (!planRes) return;
+    download(`ebay-pick-your-card-${stamp()}.csv`, S.buildCSV(planRes, { live: state.cfg.live, ship: state.cfg.ship, ret: state.cfg.ret, pay: state.cfg.pay, city: state.cfg.city }));
+  };
+  $('btnDone').onclick = () => {
+    if (!confirm('¿Ya subiste el CSV a eBay y salió bien? Las cartas pendientes se van a vaciar (puedes descargar un respaldo antes).')) return;
+    state.items = {}; save(); updCount(); planRes = null; $('changes').replaceChildren(); info('calcInfo', 'Pendientes vaciados. Para la próxima tanda, descarga un informe nuevo de eBay.', 'ok');
+    $('btnCsv').disabled = true; $('btnDone').disabled = true; last = null; renderLast('');
+  };
+
+  // ---------- ajustes ----------
+  function bindCfg() {
+    const c = state.cfg;
+    const bind = (id, key, kind) => { const e = $(id); if (kind === 'chk') { e.checked = !!c[key]; e.onchange = () => { c[key] = e.checked; save(); }; } else { e.value = c[key] ?? ''; e.onchange = () => { c[key] = kind === 'num' ? parseFloat(e.value) : e.value.trim(); save(); }; } };
+    bind('thr', 'thr', 'num'); bind('optScore', 'score', 'chk'); bind('optSound', 'sound', 'chk'); bind('optVib', 'vib', 'chk');
+    bind('keyAnt', 'keyAnt'); bind('keyPtcg', 'keyPtcg'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
+    const tv = () => $('thrV').textContent = Math.round(c.thr * 100) + '%'; tv(); $('thr').addEventListener('input', () => { c.thr = parseFloat($('thr').value); tv(); save(); });
+  }
+  function updIdx() {
+    fetch('index/meta.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(m => info('idxInfo', m ? `Índice: ${m.count.toLocaleString('es-CL')} cartas, preparado el ${String(m.built).slice(0, 10)}.` : 'El índice de imágenes aún no está listo.', m ? 'ok' : 'err')).catch(() => info('idxInfo', 'El índice de imágenes aún no está listo.', 'err'));
+  }
+
+  // ---------- inicio ----------
+  (async () => {
+    try { await loadData(); } catch (e) { $('startMsg').textContent = 'No se pudieron cargar los datos de cartas. Revisa tu conexión.'; return; }
+    fillSelects(); bindCfg(); updCount(); updIdx();
+    if (!navigator.mediaDevices?.getUserMedia) $('startMsg').textContent = 'Este navegador no permite usar la cámara aquí. Abre la app en Chrome o Safari.';
+  })();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

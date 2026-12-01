@@ -30,16 +30,17 @@ async function getImg(c) {
   if (fs.existsSync(imgFile(c))) return fs.readFileSync(imgFile(c));
   const b = await get(c.url); if (b) fs.writeFileSync(imgFile(c), b); return b;
 }
-// Versiones "tipo foto" de la imagen oficial: nítida, desenfocada, con fondo y girada.
+// Versiones "tipo foto" de la imagen oficial: nítida, desenfocada, con fondo y más chica, y con otra luz.
+// (Solo operaciones que existen en tfjs-node: cambio de tamaño, relleno y aritmética.)
 function views(x) {
   return tf.tidy(() => {
-    const f = x.toFloat(); const [h, w] = f.shape;
-    const blur = tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 3), Math.round(w / 3)]), [h, w]);
-    const ph = Math.round(h * 0.04), pw = Math.round(w * 0.04);
-    const pad = tf.pad(f, [[ph, ph], [pw, pw], [0, 0]], 90);
-    const rot = tf.image.rotateWithOffset(pad.expandDims(0), 0.035, 90).squeeze();
-    const rot2 = tf.image.rotateWithOffset(tf.image.resizeBilinear(pad, [Math.round(h / 2), Math.round(w / 2)]).expandDims(0), -0.03, 90).squeeze();
-    return [f, blur, rot, rot2.mul(1.1).clipByValue(0, 255)];
+    const f = tf.cast(x, 'float32'); const [h, w] = f.shape;
+    const down = (t, k) => tf.image.resizeBilinear(tf.image.resizeBilinear(t, [Math.round(h / k), Math.round(w / k)]), [h, w]);
+    const blur = down(f, 3);
+    const ph = Math.round(h * 0.05), pw = Math.round(w * 0.05);
+    const framed = tf.pad(tf.image.resizeBilinear(f, [h - 2 * ph, w - 2 * pw]), [[ph, ph], [pw + 2, pw - 2], [0, 0]], 90);
+    const light = down(framed, 2).mul(1.12).add(-8).clipByValue(0, 255);
+    return [f, blur, framed, light];
   });
 }
 function embedAvg(x) {
@@ -57,7 +58,7 @@ async function get(url) {
 // Reparto entre máquinas: SHARD=i/n calcula solo su parte; ONLY_EMB=1 termina después de calcular.
 const [SI, SN] = (process.env.SHARD || '0/1').split('/').map(Number);
 const mine = cards.filter((_, j) => j % SN === SI);
-let done = 0, fail = 0, i = 0;
+let done = 0, fail = 0, i = 0, firstErr = null;
 async function worker() {
   while (i < mine.length) {
     const c = mine[i++];
@@ -67,7 +68,8 @@ async function worker() {
     try {
       const x = tf.node.decodeImage(buf, 3); const e = embedAvg(x); x.dispose();
       fs.writeFileSync(file(c), Buffer.from((await e.data()).buffer)); e.dispose(); done++;
-    } catch (err) { fail++; }
+    } catch (err) { fail++; if (!firstErr) { firstErr = err; console.log('ERROR en', c.k, c.num, '→', err.message); } }
+    if (done === 0 && fail >= 30) throw new Error('Las primeras 30 cartas fallaron: ' + (firstErr && firstErr.message));
     if ((done + fail) % 500 === 0) console.log(done + fail, '/', mine.length, 'fallidas', fail);
   }
 }
@@ -115,10 +117,10 @@ fs.writeFileSync(path.join(CACHE, 'ids.json'), JSON.stringify(ids));
   let ok = 0, tot = 0; const step = Math.max(1, Math.floor(N / 300));
   for (let i = 0; i < N; i += step) {
     const c = cards.find(z => z.k === ids[i][0] && z.num === ids[i][1]); const buf = c && await getImg(c); if (!buf) continue;
-    const q = tf.tidy(() => { const f = tf.node.decodeImage(buf, 3).toFloat(); const [h, w] = f.shape;
+    const q = tf.tidy(() => { const f = tf.cast(tf.node.decodeImage(buf, 3), 'float32'); const [h, w] = f.shape;
       const ph = Math.round(h * 0.03), pw = Math.round(w * 0.03);
-      const p = tf.pad(tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 2.2), Math.round(w / 2.2)]), [h, w]), [[ph, ph], [pw, pw], [0, 0]], 50);
-      const r = tf.image.rotateWithOffset(p.expandDims(0), -0.025, 50).squeeze().mul(1.08).add(-6).clipByValue(0, 255);
+      const b = tf.image.resizeBilinear(tf.image.resizeBilinear(f, [Math.round(h / 2.2), Math.round(w / 2.2)]), [h - 2 * ph, w - 2 * pw]);
+      const r = tf.pad(b, [[ph + 3, ph - 3], [pw, pw], [0, 0]], 50).mul(1.08).add(-6).clipByValue(0, 255);
       const z = model.infer(r, true).flatten(); return z.div(z.norm()); });
     const qa = await q.data(); q.dispose();
     let best = -9, bi = -1; for (let j = 0; j < N; j++) { let s2 = 0; const o = j * D; for (let k = 0; k < D; k++) s2 += qa[k] * all[o + k]; if (s2 > best) { best = s2; bi = j; } }

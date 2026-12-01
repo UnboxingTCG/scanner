@@ -131,7 +131,7 @@ window.Shop = (() => {
   async function cardPrices(set, num) {
     if (!set || !set.td) return null;
     const ids = await tdSetMap(set.td); const id = ids[normN(num)]; if (!id) return null;
-    const key = 'utcg-price-' + id;
+    const key = 'utcg-price2-' + id;
     if (mem[key]) return mem[key];
     let d = lsGet(key, 12 * 36e5);
     if (!d) {
@@ -139,8 +139,9 @@ window.Shop = (() => {
       const j = await r.json(); const P = {}; let updated = j.pricing?.tcgplayer?.updated || '';
       const mk = o => o && (o.marketPrice || o.midPrice) || 0;
       const keyFor = t => t === 'normal' ? ['normal'] : t === 'holo' ? ['holofoil', 'unlimited-holofoil'] : ['reverse-holofoil'];
-      if (Array.isArray(j.variants)) {
-        for (const v of j.variants) {
+      const det = Array.isArray(j.variants_detailed) ? j.variants_detailed : Array.isArray(j.variants) ? j.variants : null;
+      if (det) {
+        for (const v of det) {
           const tok = v.foil ? `${v.type}-${v.foil}` : v.type, tp = v.pricing?.tcgplayer; if (!tp) continue;
           updated = updated || tp.updated || '';
           let price = 0; for (const k of keyFor(v.type)) price = price || mk(tp[k]);

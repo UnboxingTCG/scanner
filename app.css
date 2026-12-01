@@ -3,7 +3,7 @@
    PICTURE: the live camera with the card guide fills the first screen.
    COLOUR and TYPE: red #d7261e dominant, white, near-black ink; Archivo for titles, Inter for text.
    LAYOUT: phone first, bottom tab bar, one column; max 720px on larger screens. */
-:root{--red:#d7261e;--red2:#a8150f;--red3:#fde8e6;--ink:#1a1a1d;--mut:#6b6b73;--line:#ececef;--bg:#ffffff;--pan:#f6f6f8;--ok:#1f8a4c;color-scheme:light}
+:root{--red:#e50314;--red2:#b0000f;--red3:#fde6e7;--ink:#1a1a1d;--mut:#6b6b73;--line:#ececef;--bg:#ffffff;--pan:#f6f6f8;--ok:#1f8a4c;color-scheme:light}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--red)}
 body{font:16px/1.5 Inter,system-ui,sans-serif;color:var(--ink);overflow:hidden}

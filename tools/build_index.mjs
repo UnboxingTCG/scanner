@@ -20,21 +20,6 @@ const HUB = 'https://tfhub.dev/google/imagenet/mobilenet_v2_100_224/classificati
 const model = await mobilenet.load({ version: 2, alpha: 1.0 });
 console.log('modelo cargado desde TF Hub');
 
-// Copia exacta de los archivos del modelo para el celular (model/model.json + pesos).
-async function getBuf(u) { const r = await fetch(u, { redirect: 'follow' }); if (!r.ok) throw new Error(u + ' ' + r.status); return Buffer.from(await r.arrayBuffer()); }
-async function getHub(p) { try { return await getBuf(`${HUB}/${p}?tfjs-format=file`); } catch (e) { return await getBuf(`${HUB}/${p}`); } }
-const MD = path.join(OUT, 'model');
-fs.rmSync(MD, { recursive: true, force: true }); fs.mkdirSync(MD, { recursive: true });
-const mj = JSON.parse((await getHub('model.json')).toString());
-let expected = 0, got = 0;
-for (const g of mj.weightsManifest) {
-  for (const w of g.weights) expected += w.shape.reduce((a, b) => a * b, 1) * (w.dtype === 'float32' || w.dtype === 'int32' ? 4 : 1);
-  for (const p of g.paths) { const b = await getHub(p); got += b.length; fs.writeFileSync(path.join(MD, p), b); }
-}
-fs.writeFileSync(path.join(MD, 'model.json'), JSON.stringify(mj));
-console.log('modelo copiado:', got, 'bytes de pesos (esperados', expected + ')');
-if (got < expected * 0.9) throw new Error('Los pesos del modelo están incompletos');
-
 const embDir = path.join(CACHE, 'emb2');
 const imgDir = path.join(CACHE, 'img');
 fs.mkdirSync(imgDir, { recursive: true });
@@ -69,10 +54,13 @@ async function get(url) {
   }
   return null;
 }
+// Reparto entre máquinas: SHARD=i/n calcula solo su parte; ONLY_EMB=1 termina después de calcular.
+const [SI, SN] = (process.env.SHARD || '0/1').split('/').map(Number);
+const mine = cards.filter((_, j) => j % SN === SI);
 let done = 0, fail = 0, i = 0;
 async function worker() {
-  while (i < cards.length) {
-    const c = cards[i++];
+  while (i < mine.length) {
+    const c = mine[i++];
     if (fs.existsSync(file(c))) { done++; continue; }
     const buf = await getImg(c);
     if (!buf) { fail++; continue; }
@@ -80,10 +68,29 @@ async function worker() {
       const x = tf.node.decodeImage(buf, 3); const e = embedAvg(x); x.dispose();
       fs.writeFileSync(file(c), Buffer.from((await e.data()).buffer)); e.dispose(); done++;
     } catch (err) { fail++; }
-    if ((done + fail) % 500 === 0) console.log(done + fail, '/', cards.length, 'fallidas', fail);
+    if ((done + fail) % 500 === 0) console.log(done + fail, '/', mine.length, 'fallidas', fail);
   }
 }
 await Promise.all(Array.from({ length: 12 }, worker));
+console.log('parte', SI + 1, 'de', SN, ':', done, 'huellas,', fail, 'sin imagen');
+if (process.env.ONLY_EMB) process.exit(0);
+
+// Copia exacta de los archivos del modelo para el celular (model/model.json + pesos).
+async function getBuf(u) { const r = await fetch(u, { redirect: 'follow' }); if (!r.ok) throw new Error(u + ' ' + r.status); return Buffer.from(await r.arrayBuffer()); }
+async function getHub(p) { try { return await getBuf(`${HUB}/${p}?tfjs-format=file`); } catch (e) { return await getBuf(`${HUB}/${p}`); } }
+const MD = path.join(OUT, 'model');
+fs.rmSync(MD, { recursive: true, force: true }); fs.mkdirSync(MD, { recursive: true });
+const mj = JSON.parse((await getHub('model.json')).toString());
+let expected = 0, got = 0;
+for (const g of mj.weightsManifest) {
+  for (const w of g.weights) expected += w.shape.reduce((a, b) => a * b, 1) * (w.dtype === 'float32' || w.dtype === 'int32' ? 4 : 1);
+  for (const p of g.paths) { const b = await getHub(p); got += b.length; fs.writeFileSync(path.join(MD, p), b); }
+}
+fs.writeFileSync(path.join(MD, 'model.json'), JSON.stringify(mj));
+console.log('modelo copiado:', got, 'bytes de pesos (esperados', expected + ')');
+if (got < expected * 0.9) throw new Error('Los pesos del modelo están incompletos');
+
+
 const ids = [], parts = [];
 let dim = 0;
 for (const c of cards) {

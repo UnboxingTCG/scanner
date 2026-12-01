@@ -1,5 +1,6 @@
 # Prepara los datos de cartas y el índice de imágenes, y los guarda en el repositorio.
-# Corre al subir cambios a tools/, a mano (Actions → Run workflow) y cada lunes para ediciones nuevas.
+# Corre al cambiar el proceso, a mano (Actions → Run workflow) y cada lunes para ediciones nuevas.
+# Las huellas se calculan en 8 máquinas en paralelo y se guardan en caché para la próxima vez.
 name: Preparar índice de cartas
 on:
   workflow_dispatch:
@@ -10,9 +11,33 @@ permissions:
   contents: write
 concurrency: { group: repo-write, cancel-in-progress: false }
 jobs:
-  build:
+  huellas:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: git clone --depth 1 https://github.com/PokemonTCG/pokemon-tcg-data.git /tmp/ptcg
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/cache/emb2
+            /tmp/cache/img
+          key: emb-v3-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: emb-v3-${{ matrix.shard }}-
+      - name: Huellas de imagen (parte ${{ matrix.shard }})
+        run: |
+          cd tools && npm install --no-audit --no-fund && cd ..
+          SHARD=${{ matrix.shard }}/8 ONLY_EMB=1 node tools/build_index.mjs /tmp/ptcg . /tmp/cache
+      - uses: actions/upload-artifact@v4
+        with: { name: 'emb-${{ matrix.shard }}', path: /tmp/cache/emb2, retention-days: 1 }
+  indice:
+    needs: huellas
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,14 +51,9 @@ jobs:
           cd /tmp/tcgdex && git sparse-checkout set data
       - name: Datos de cartas (variantes y nombres por idioma)
         run: python3 tools/build_data.py /tmp/ptcg /tmp/tcgdex data
-      - uses: actions/cache@v4
-        with:
-          path: |
-            /tmp/cache/emb2
-            /tmp/cache/img
-          key: emb-v2-${{ github.run_id }}
-          restore-keys: emb-v2-
-      - name: Huellas de imagen
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'emb-*', path: /tmp/cache/emb2, merge-multiple: true }
+      - name: Unir huellas, copiar modelo y auto-prueba
         run: |
           cd tools && npm install --no-audit --no-fund && cd ..
           node tools/build_index.mjs /tmp/ptcg . /tmp/cache

@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
+  const VERSION = 8;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -409,6 +410,24 @@
   function updIdx() {
     fetch('index/meta.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(m => info('idxInfo', m ? `Índice: ${m.count.toLocaleString('es-CL')} cartas, preparado el ${String(m.built).slice(0, 10)}.` : 'El índice de imágenes aún no está listo.', m ? 'ok' : 'err')).catch(() => info('idxInfo', 'El índice de imágenes aún no está listo.', 'err'));
   }
+
+  // ---------- actualizar ----------
+  $('appVer').textContent = VERSION;
+  $('btnUpdate').onclick = async () => {
+    const b = $('btnUpdate'); b.disabled = true; info('updInfo', 'Buscando…');
+    try {
+      const html = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+      const m = html.match(/app\.js\?v=(\d+)/); const latest = m ? +m[1] : VERSION;
+      const n = Object.values(state.items).reduce((a, x) => a + x.qty, 0);
+      const keep = n ? ` Tus ${n} cartas pendientes se mantienen.` : '';
+      if (latest <= VERSION) { info('updInfo', `Ya tienes la última versión (${VERSION}).` + keep, 'ok'); b.disabled = false; return; }
+      info('updInfo', `Actualizando a la versión ${latest}…` + keep, 'ok');
+      save();
+      const reg = await navigator.serviceWorker?.getRegistration?.();
+      if (reg) await reg.update().catch(() => {});
+      setTimeout(() => location.reload(), 600);
+    } catch (e) { info('updInfo', 'No se pudo revisar (¿sin internet?). Intenta de nuevo.', 'err'); b.disabled = false; }
+  };
 
   // ---------- inicio ----------
   (async () => {

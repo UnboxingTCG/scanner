@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 <div id="app">
@@ -103,6 +103,12 @@
     <div class="pad">
       <h2>Ajustes</h2>
       <div class="card">
+        <h3>App</h3>
+        <p class="muted">Versión <b id="appVer"></b>. La app revisa sola si hay una versión nueva cada vez que la abres; este botón lo hace al momento. Tus cartas escaneadas no se borran al actualizar.</p>
+        <button id="btnUpdate" class="primary">Buscar actualización</button>
+        <p id="updInfo" class="info"></p>
+      </div>
+      <div class="card">
         <h3>Reconocimiento</h3>
         <label class="field"><span>Seguridad para aceptar una carta: <b id="thrV"></b></span><input type="range" id="thr" min="0.50" max="0.95" step="0.01"></label>
         <label class="toggle"><input type="checkbox" id="optScore"><span>Mostrar puntaje en la cámara</span></label>
@@ -128,7 +134,7 @@
         <label class="field"><span>Ciudad</span><input id="locCity"></label>
         <label class="toggle"><input type="checkbox" id="optLive"><span>Publicar de verdad (sin esto, salen como prueba VerifyAdd)</span></label>
       </div>
-      <p class="muted small">Versión 7. Datos de cartas: pokemon-tcg-data y TCGdex. Precios: pokemontcg.io (TCGplayer). App no oficial; no está asociada a The Pokémon Company.</p>
+      <p class="muted small">Datos de cartas: pokemon-tcg-data y TCGdex. Precios: pokemontcg.io (TCGplayer). App no oficial; no está asociada a The Pokémon Company.</p>
     </div>
   </section>
 
@@ -143,8 +149,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=7"></script>
-<script src="js/ebay.js?v=7"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/recog.js?v=8"></script>
+<script src="js/ebay.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>

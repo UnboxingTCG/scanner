@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=13">
+<link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
 <div id="app">
@@ -30,7 +30,8 @@
       <div class="flash" id="flash"></div>
       <p class="score" id="score" hidden></p>
       <button type="button" class="sugg" id="sugg" hidden><span id="suggTxt"></span><b>Agregar</b></button>
-      <div class="camctl" id="camctl" hidden><div class="zooms" id="zooms" role="group" aria-label="Zoom"></div><button type="button" id="btnLens" class="lens">Lente</button></div>
+      <div class="camctl" id="camctl" hidden><div class="zooms" id="zooms" role="group" aria-label="Zoom"></div><button type="button" id="btnPick" class="lens pick">Elegir</button><button type="button" id="btnLens" class="lens">Lente</button></div>
+      <div class="alts" id="alts" hidden><div class="altHead"><p id="altTitle"></p><button type="button" id="altClose" aria-label="Cerrar">✕</button></div><div class="altList" id="altList"></div></div>
       <div class="start" id="start">
         <div class="start-in">
           <h1>Escanear cartas</h1>
@@ -49,7 +50,8 @@
       <div class="lInfo">
         <p class="lName" id="lName"></p>
         <p class="lMeta" id="lMeta"></p>
-        <div class="lRow"><select id="lVar" aria-label="Variante"></select><p class="lPrice" id="lPrice"></p></div>
+        <div class="lRow"><select id="lVar" aria-label="Variante"></select><button type="button" id="lFix" class="lFix" hidden>¿No es esta?</button></div>
+        <p class="lPrice" id="lPrice"></p>
         <p class="lNote" id="lNote"></p>
       </div>
       <div class="lQty"><button id="lPlus" aria-label="Una más">+</button><output id="lQ">1</output><button id="lMinus" aria-label="Una menos">−</button></div>
@@ -146,8 +148,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=13"></script>
-<script src="js/ebay.js?v=13"></script>
-<script src="js/app.js?v=13"></script>
+<script src="js/recog.js?v=14"></script>
+<script src="js/ebay.js?v=14"></script>
+<script src="js/app.js?v=14"></script>
 </body>
 </html>

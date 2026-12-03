@@ -49,6 +49,19 @@ def td_cards(folder):
         out[nnum(num)] = dict(es=nm.get('es', ''), la=nm.get('es-mx', ''), pt=nm.get('pt', ''), v=sorted(set(vs)))
     return out
 
+# pokemon-tcg-data a veces repite un número dentro de una edición (ej. Black Bolt: Escavalier y
+# Antique Cover Fossil como 60). Si el número se repite, se usa el que trae el nombre de la imagen
+# (…/zsv10pt5/80_hires.png → 80; …/cel25c/15_B_hires.png → 15B). build_index.mjs hace lo mismo.
+def img_token(c):
+    u = c.get('images', {}).get('large', '') or c.get('images', {}).get('small', '')
+    m = re.search(r'/([^/]+?)(?:_hires)?\.png$', u) or re.search(r'-([^/-]+)/(?:large|small)$', u)
+    return m.group(1).replace('_', '') if m else ''
+def uniq_num(c, pcs):
+    n = c['number']
+    if sum(1 for o in pcs if o['number'] == n) < 2: return n
+    t = img_token(c)
+    return t if t and t != n else n
+
 pt_sets = json.load(open(os.path.join(PT, 'sets', 'en.json')))
 by_name = {}
 for k, s in td_sets.items(): by_name.setdefault(norm(s['en']), []).append(k)
@@ -61,7 +74,9 @@ for s in pt_sets:
     td = td_cards(td_sets[cand[0]]['folder']) if len(cand) == 1 else {}
     if td: matched += 1
     rows = []
-    for c in json.load(open(os.path.join(PT, 'cards', 'en', sid + '.json'))):
+    pcs = json.load(open(os.path.join(PT, 'cards', 'en', sid + '.json')))
+    for c, n in [(c, uniq_num(c, pcs)) for c in pcs]: c['number'] = n
+    for c in pcs:
         x = td.get(nnum(c['number']), {})
         L = c.get('images', {}).get('large', '')
         tpl = (f"https://images.scrydex.com/pokemon/{sid}-{c['number']}/large" if 'scrydex' in str(s.get('images', {})) else f"https://images.pokemontcg.io/{sid}/{c['number']}_hires.png")

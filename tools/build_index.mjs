@@ -10,8 +10,19 @@ const [PT, OUT, CACHE] = process.argv.slice(2);
 const sets = JSON.parse(fs.readFileSync(path.join(PT, 'sets', 'en.json'), 'utf8'));
 const cards = [];
 for (const s of sets) {
-  for (const c of JSON.parse(fs.readFileSync(path.join(PT, 'cards', 'en', s.id + '.json'), 'utf8'))) {
-    if (c.images?.small) cards.push({ k: s.id, num: c.number, url: c.images.small });
+  const pcs = JSON.parse(fs.readFileSync(path.join(PT, 'cards', 'en', s.id + '.json'), 'utf8'));
+  for (const c of pcs) {
+    if (!c.images?.small) continue;
+    // Número repetido en la edición: se usa el del nombre de la imagen (igual que build_data.py).
+    const dup = pcs.filter(o => o.number === c.number).length > 1;
+    let num = c.number;
+    if (dup) {
+      const u = c.images.large || c.images.small;
+      const m = u.match(/\/([^/]+?)(?:_hires)?\.png$/) || u.match(/-([^/-]+)\/(?:large|small)$/);
+      const t = m ? m[1].replace(/_/g, '') : '';
+      if (t && t !== num) num = t;
+    }
+    cards.push({ k: s.id, num, url: c.images.small, dup });
   }
 }
 console.log('cartas con imagen:', cards.length);
@@ -35,6 +46,8 @@ function artCrop(x) {
   return tf.slice(x, [Math.round(h * ART.y), Math.round(w * ART.x), 0], [Math.round(h * ART.h), Math.round(w * ART.w), 3]);
 }
 const imgFile = c => path.join(imgDir, `${c.k}__${c.num.replace(/[^A-Za-z0-9-]/g, '_')}.img`);
+// Las cartas con número repetido pudieron quedar en caché con la imagen de otra carta: se rehacen siempre (son pocas).
+if (process.env.ONLY_EMB) for (const c of cards.filter(c => c.dup)) for (const f of [file(c), afile(c), imgFile(c)]) { try { fs.unlinkSync(f); } catch (e) {} }
 async function getImg(c) {
   if (fs.existsSync(imgFile(c))) return fs.readFileSync(imgFile(c));
   const b = await get(c.url); if (b) fs.writeFileSync(imgFile(c), b); return b;

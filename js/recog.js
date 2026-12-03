@@ -58,6 +58,7 @@ window.Recog = (() => {
     const list = setK && st.bySet[setK] ? st.bySet[setK] : null;
     const D = st.dim, X = st.index, A = qa && st.art ? st.art : null, DA = A ? A.dim : 0, XA = A ? A.index : null;
     let b1 = -9, i1 = -1, b2 = -9, f1 = 0, a1 = 0;
+    const top = []; // las 5 mejores (para "¿No es esta?")
     const n = list ? list.length : st.N;
     for (let t = 0; t < n; t++) {
       const i = list ? list[t] : t, off = i * D;
@@ -67,8 +68,13 @@ window.Recog = (() => {
       if (A) { const oa = i * DA; for (let k = 0; k < DA; k++) sa += qa[k] * XA[oa + k]; }
       const c = A ? (s + sa) / 2 : s;
       if (c > b1) { b2 = b1; b1 = c; i1 = i; f1 = s; a1 = sa; } else if (c > b2) b2 = c;
+      if (top.length < 5 || c > top[top.length - 1][0]) {
+        let j = top.length; while (j > 0 && top[j - 1][0] < c) j--;
+        top.splice(j, 0, [c, i]); if (top.length > 5) top.pop();
+      }
     }
-    return { i: i1, score: b1 / 127, second: b2 / 127, full: f1 / 127, art: a1 / 127, id: i1 >= 0 ? st.ids[i1] : null };
+    return { i: i1, score: b1 / 127, second: b2 / 127, full: f1 / 127, art: a1 / 127, id: i1 >= 0 ? st.ids[i1] : null,
+      alts: top.map(([c, i]) => ({ i, id: st.ids[i], score: c / 127 })) };
   }
 
   return { load, embed, search, ART, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };

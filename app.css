@@ -104,3 +104,16 @@ input[type=range]{width:100%;accent-color:var(--red)}
 [hidden]{display:none!important}
 @media (max-height:640px){.session{grid-template-columns:repeat(3,minmax(0,1fr))}.session .toggle{grid-column:auto}}
 @media (prefers-reduced-motion:reduce){.flash.go{animation:none}}
+
+.lFix{border:0;background:none;color:var(--red2);font:700 13px Inter,sans-serif;text-decoration:underline;padding:6px 2px;cursor:pointer}
+.lPrice{margin-top:4px}
+.camctl .pick{margin-left:auto;margin-right:8px}
+.alts{position:absolute;left:10px;right:10px;bottom:10px;z-index:4;max-height:calc(100% - 20px);overflow:auto;background:#fff;border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.45);padding:10px}
+.altHead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.altHead p{flex:1;margin:0;font:800 15px Archivo,sans-serif;color:var(--ink)}
+.altHead button{border:0;background:var(--red3);color:var(--red);width:34px;height:34px;border-radius:99px;font-size:16px;font-weight:800;cursor:pointer}
+.altList{display:grid;gap:6px}
+.alt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid #eee;background:#fff;border-radius:12px;padding:6px;cursor:pointer;font:inherit;color:var(--ink)}
+.alt:active{border-color:var(--red);background:var(--red3)}
+.alt img{width:44px;aspect-ratio:63/88;object-fit:cover;border-radius:5px;background:#f3f3f3;flex:none}
+.alt span{display:flex;flex-direction:column;min-width:0}.alt b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.alt small{font-size:12.5px;color:var(--mut)}
+.altEmpty{margin:6px 2px;font-size:14px;color:var(--mut)}

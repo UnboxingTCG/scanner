@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 13;
+  const VERSION = 14;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -30,7 +30,7 @@
   const row = (k, num) => (cardIdx[k] && cardIdx[k][S.normN(num)] || [])[0] || null;
   function img(k, num, big) {
     const r = row(k, num), s = byK[k];
-    if (r && r[7] && big) return r[7];
+    if (r && r[7]) { if (big) return r[7]; if (/_hires\.png$/.test(r[7])) return r[7].replace('_hires', ''); if (/\/large$/.test(r[7])) return r[7].replace(/\/large$/, '/small'); }
     if (!s) return '';
     return s.im === 's' ? `https://images.scrydex.com/pokemon/${k}-${num}/${big ? 'large' : 'small'}` : `https://images.pokemontcg.io/${k}/${num}${big ? '_hires' : ''}.png`;
   }
@@ -46,7 +46,12 @@
     const prim = v.filter(x => !EXOTIC.test(x)), ex = v.filter(x => EXOTIC.test(x));
     const order = x => x === 'normal' ? 0 : x === 'holo' ? 1 : x === 'reverse' ? 2 : 3;
     prim.sort((a, b) => order(a) - order(b));
-    return { all: [...prim, ...ex], prim: prim.length ? prim : v, base: v.includes('normal') ? 'normal' : v.includes('holo') ? 'holo' : (prim[0] || v[0]) };
+    // Las Rare salen holo en la base de datos, pero hay impresiones sin brillo (p. ej. en español):
+    // se ofrece "Normal" a mano, sin cambiar la variante por defecto.
+    const extra = /^rare$/i.test(r && r[2] || '') && v.includes('holo') && !v.includes('normal') ? ['normal'] : [];
+    const hi = prim.indexOf('holo');
+    const allP = extra.length ? [...prim.slice(0, hi + 1), ...extra, ...prim.slice(hi + 1)] : prim;
+    return { all: [...allP, ...ex], prim: prim.length ? prim : v, base: v.includes('normal') ? 'normal' : v.includes('holo') ? 'holo' : (prim[0] || v[0]) };
   }
   function decide(vs, obs) {
     const p = String(obs.pattern || '').toLowerCase();
@@ -82,7 +87,7 @@
   cv.width = 224; cv.height = 224;
   const cva = document.createElement('canvas'); cva.width = 224; cva.height = 224; const ctxa = cva.getContext('2d', { willReadFrequently: true });
   let running = false, busy = false, timer = null, audio = null;
-  let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0;
+  let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0, live = null;
 
   // ---------- cámara: lente y zoom ----------
   let stream = null, track = null, lenses = [], digital = 1;
@@ -223,7 +228,7 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       for (const sc of SCALES) {
         const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
         ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
@@ -237,7 +242,7 @@
           if (!top || r.score > top.score) top = r;
         }
       }
-      handle(best || top);
+      live = remap(best || top); handle(live);
     } catch (e) { console.error(e); }
     busy = false;
   }
@@ -297,7 +302,8 @@
     const ambiguous = vs.prim.length > 1;
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
     add(k, num, v, lang, 1);
-    last = { k, num, v, lang, vs, ambiguous };
+    last = { k, num, v, lang, vs, ambiguous, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
+    closeAlts();
     beep();
     guide.classList.add('hit'); setTimeout(() => guide.classList.remove('hit'), 600);
     $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
@@ -331,6 +337,7 @@
     const it = state.items[ikey(last.k, last.num, last.v, last.lang)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;
+    $('lFix').hidden = !(last.alts && last.alts.length);
     showPrice(last);
   }
   // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.
@@ -349,6 +356,40 @@
     S.priceFor(set, item.num, item.v).then(({ base }) => { if (el.dataset.key === key) priceText(el, base); })
       .catch(() => { if (el.dataset.key === key) el.textContent = 'Precio no disponible (¿sin internet?)'; });
   }
+  // Lista de cartas parecidas: corrige la última aceptada ("¿No es esta?") o agrega una que no se reconoció ("Elegir").
+  function openAlts(list, replace) {
+    const box = $('altList'); box.replaceChildren();
+    $('altTitle').textContent = replace ? '¿Cuál era? Toca la carta correcta' : 'Cartas parecidas a la del marco';
+    if (!list.length) { const p = document.createElement('p'); p.className = 'altEmpty'; p.textContent = 'Pon la carta dentro del marco y vuelve a tocar Elegir.'; box.append(p); }
+    for (const a of list) {
+      const [k, num] = a.id, cr = row(k, num), set = byK[k];
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'alt';
+      const im = document.createElement('img'); im.src = img(k, num, false); im.alt = ''; im.loading = 'lazy';
+      const t = document.createElement('span');
+      const n1 = document.createElement('b'); n1.textContent = names(cr, state.sess.lang) || num;
+      const n2 = document.createElement('small'); n2.textContent = [set ? set.c || set.n : k, S.numFmt(set || {}, num), cr ? cr[2] : ''].filter(Boolean).join(' · ');
+      t.append(n1, n2); b.append(im, t);
+      b.onclick = () => {
+        if (replace && last) { add(last.k, last.num, last.v, last.lang, -1); if (last.i >= 0) confus.set(last.i, a.i); last = null; }
+        accept({ ...a, alts: [] }); lastAccepted = a.i; hideSugg(); closeAlts();
+      };
+      box.append(b);
+    }
+    $('alts').hidden = false;
+  }
+  // Correcciones de esta sesión: si la app confunde A con B y el usuario corrige, la próxima vez que vea A
+  // con B muy cerca entre las parecidas, toma B (así no vuelve a contar la equivocada con la carta aún en el marco).
+  const confus = new Map();
+  function remap(r) {
+    const to = r && confus.get(r.i); if (to === undefined) return r;
+    const a = (r.alts || []).find(x => x.i === to);
+    return a && r.score - a.score < 0.12 ? { ...r, i: a.i, id: a.id } : r;
+  }
+  function closeAlts() { $('alts').hidden = true; }
+  $('altClose').onclick = closeAlts;
+  $('lFix').onclick = () => { if (last && last.alts) openAlts(last.alts, true); };
+  $('btnPick').onclick = () => openAlts(live && live.alts && live.score > 0.15 ? live.alts : [], false);
+
   $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1); renderLast($('lNote').textContent); } };
   $('lMinus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, -1); renderLast($('lNote').textContent); } };
 
@@ -454,13 +495,23 @@
       info('repInfo', `Leí ${report.listings.length} publicaciones (${report.ok} de Pick Your Card, ${report.withVars} con variantes).` + (report.ok ? '' : ' No reconocí ninguna publicación Pick Your Card: revisa que sea el informe correcto.'), report.ok ? 'ok' : 'err');
     } catch (err) { report = null; info('repInfo', err.message, 'err'); }
   };
+  // Normal y Holo van a la misma variante de la publicación de la edición: se suman en una sola línea.
+  function mergeMain(items) {
+    const m = new Map();
+    for (const x of items) {
+      const g = S.vGroup(x.v), key = [x.k, S.normN(x.num), x.lang, g].join('|'), cur = m.get(key);
+      if (!cur || g) { if (!cur) m.set(key, { ...x }); else cur.qty += x.qty; continue; }
+      cur.qty += x.qty;
+    }
+    return [...m.values()];
+  }
   $('btnCalc').onclick = async () => {
     const items = itemsList();
     if (!items.length) { info('calcInfo', 'No hay cartas pendientes.', 'err'); return; }
     if (!report && !confirm('No subiste el informe de eBay. Sin él, el stock que se publica es solo lo escaneado y puede pisar ventas. ¿Seguir igual?')) return;
     info('calcInfo', 'Buscando precios…'); $('btnCalc').disabled = true;
     try {
-      planRes = await S.plan(items.map(x => { const cr = row(x.k, x.num); return { k: x.k, num: x.num, name: cr ? cr[1] : x.num, rar: cr ? cr[2] : '', variant: x.v, lang: x.lang, qty: x.qty, img: img(x.k, x.num, true) }; }), report, SETS, { ptcgKey: state.cfg.keyPtcg });
+      planRes = await S.plan(mergeMain(items).map(x => { const cr = row(x.k, x.num); return { k: x.k, num: x.num, name: cr ? cr[1] : x.num, rar: cr ? cr[2] : '', variant: x.v, lang: x.lang, qty: x.qty, img: img(x.k, x.num, true) }; }), report, SETS, { ptcgKey: state.cfg.keyPtcg });
       renderPlan();
       $('btnCsv').disabled = false; $('btnDone').disabled = false;
     } catch (err) { info('calcInfo', 'No se pudieron calcular: ' + err.message, 'err'); }

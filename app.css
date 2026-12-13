@@ -126,7 +126,7 @@ body.buying .guide i{border-color:#ffd400}
 .bulkIc{width:44px;aspect-ratio:63/88;border-radius:6px;background:var(--red3);color:var(--red);display:grid;place-items:center;font:900 11px Archivo,sans-serif;flex:none}
 .card.total{margin-top:14px;display:grid;gap:10px}
 .tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.tot b{font-size:18px}
-.tot.big span{font:800 18px Archivo,sans-serif}.tot.big b{font:900 28px Archivo,sans-serif;color:var(--red)}
+.tot.main span{font:800 18px Archivo,sans-serif}.tot.main b{font:900 28px Archivo,sans-serif;color:var(--red)}
 .hh{margin:20px 0 8px}
 .hist{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:6px;font:500 14px Inter,sans-serif;color:var(--ink);cursor:pointer}
 .hist span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hist b{flex:none}

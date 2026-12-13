@@ -41,7 +41,7 @@ button,select,input{font:inherit}
 .start-in{max-width:320px}.start p{opacity:.92;margin:10px 0 22px}
 .big{min-height:56px;padding:0 30px;border:0;border-radius:16px;background:#fff;color:var(--red);font:800 19px Archivo,sans-serif;box-shadow:0 6px 0 rgba(0,0,0,.18);cursor:pointer}
 .big:active{transform:translateY(3px);box-shadow:0 3px 0 rgba(0,0,0,.18)}
-.session{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 10px;padding:10px 14px;border-bottom:1px solid var(--line);align-items:end}
+.session{flex:none;display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);align-items:center}
 .session .toggle{grid-column:1/-1;margin:0}
 .field{display:block;margin-top:10px}.session .field{margin:0}
 .field span{display:block;font-size:12.5px;font-weight:700;color:var(--mut);margin-bottom:4px}
@@ -50,18 +50,18 @@ select:focus,input:focus,button:focus-visible{outline:3px solid #ffd23f;outline-
 input[type=range]{width:100%;accent-color:var(--red)}
 .toggle{display:flex;align-items:center;gap:10px;min-height:40px;margin-top:8px;font-weight:600;font-size:15px}
 .toggle input{width:22px;height:22px;accent-color:var(--red);flex:none}
-.last{flex:none;display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;background:var(--red3);border-top:3px solid var(--red)}
-.last img{width:56px;aspect-ratio:63/88;object-fit:cover;border-radius:6px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.18)}
-.lName{margin:0;font:800 17px/1.15 Archivo,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lMeta{margin:2px 0 6px;font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.last{flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 10px;background:var(--red3);border-top:3px solid var(--red)}
+.last img{width:44px;aspect-ratio:63/88;object-fit:cover;border-radius:6px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.lName{margin:0;font:800 17px/1.15 Archivo,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lMeta{margin:1px 0 4px;font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.lRow select{width:auto;min-height:36px;padding:0 8px;border:1.5px solid var(--red);color:var(--red);font-weight:700;font-size:14px;border-radius:99px;background:#fff}
+.lRow select{width:auto;min-height:32px;padding:0 8px;border:1.5px solid var(--red);color:var(--red);font-weight:700;font-size:14px;border-radius:99px;background:#fff}
 .lPrice{margin:0;font-size:13.5px;font-weight:700;color:var(--ink)}.lPrice b{color:var(--red)}.lPrice:empty{display:none}
 .itp{font-size:12.5px;font-weight:700;color:var(--ink)}.itp b{color:var(--red)}
 .lNote{margin:4px 0 0;font-size:12.5px;color:var(--red2);font-weight:600}.lNote:empty{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1.5px solid var(--red);background:#fff;color:var(--red);border-radius:99px;padding:5px 11px;font-size:13px;font-weight:700;cursor:pointer;min-height:34px}
 .chip[aria-pressed=true]{background:var(--red);color:#fff}
-.lQty{display:flex;flex-direction:column;align-items:center;gap:2px}
+.lQty{display:flex;flex-direction:column;align-items:center;gap:1px}.lQty button{height:32px}
 .lQty button,.qb{width:38px;height:36px;border-radius:11px;border:1.5px solid var(--red);background:#fff;color:var(--red);font-size:21px;font-weight:700;cursor:pointer;line-height:1}
 .lQty output{font:900 18px Archivo,sans-serif}
 .pad{padding:18px 16px 28px}
@@ -102,11 +102,11 @@ input[type=range]{width:100%;accent-color:var(--red)}
 .toast span{flex:1}.toast button{background:none;border:1.5px solid #fff;color:#fff;border-radius:10px;min-height:40px;padding:0 12px;font-weight:700;cursor:pointer}
 .toast button:empty,.toast button[hidden]{display:none}
 [hidden]{display:none!important}
-@media (max-height:640px){.session{grid-template-columns:repeat(3,minmax(0,1fr))}.session .toggle{grid-column:auto}}
+
 @media (prefers-reduced-motion:reduce){.flash.go{animation:none}}
 
 .lFix{border:0;background:none;color:var(--red2);font:700 13px Inter,sans-serif;text-decoration:underline;padding:6px 2px;cursor:pointer}
-.lPrice{margin-top:4px}
+.lPrice{margin-top:3px}
 .camctl .pick{margin-left:auto;margin-right:8px}
 .alts{position:absolute;left:10px;right:10px;bottom:10px;z-index:4;max-height:calc(100% - 20px);overflow:auto;background:#fff;border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.45);padding:10px}
 .altHead{display:flex;align-items:center;gap:8px;margin-bottom:6px}.altHead p{flex:1;margin:0;font:800 15px Archivo,sans-serif;color:var(--ink)}
@@ -118,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--red)}
 .alt span{display:flex;flex-direction:column;min-width:0}.alt b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.alt small{font-size:12.5px;color:var(--mut)}
 .altEmpty{margin:6px 2px;font-size:14px;color:var(--mut)}
 
-.seg{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;background:var(--pan);border-radius:12px;padding:4px;gap:4px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--pan);border-radius:12px;padding:4px;gap:4px}
 .seg button{border:0;border-radius:9px;background:none;padding:6px 0;font:700 15px Inter,sans-serif;color:var(--mut);cursor:pointer}
 .seg button[aria-pressed=true]{background:#fff;color:var(--red);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 body.buying .guide i{border-color:#ffd400}
@@ -137,3 +137,9 @@ body.buying .guide i{border-color:#ffd400}
 .sub{font:800 15px Archivo,sans-serif;margin:10px 0 4px}
 .conds{display:grid;gap:6px;margin-bottom:8px}
 .cnd{display:grid;grid-template-columns:1fr 70px auto;gap:6px;align-items:center;font-size:14px}.cnd i{font-style:normal;color:var(--mut)}
+
+.tandaBtn{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:40px;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:0 10px;font:700 14px Inter,sans-serif;color:var(--ink);cursor:pointer;text-align:left}
+.tandaBtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tandaBtn svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--red);stroke-width:2;stroke-linejoin:round}
+.alts.tanda{z-index:5;display:grid;gap:6px}.alts.tanda[hidden]{display:none}.alts.tanda .field{margin:0}
+.alts.tanda select{width:100%}

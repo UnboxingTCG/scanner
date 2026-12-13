@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=16">
+<link rel="stylesheet" href="app.css?v=17">
 </head>
 <body>
 <div id="app">
@@ -32,6 +32,14 @@
       <button type="button" class="sugg" id="sugg" hidden><span id="suggTxt"></span><b>Agregar</b></button>
       <div class="camctl" id="camctl" hidden><div class="zooms" id="zooms" role="group" aria-label="Zoom"></div><button type="button" id="btnPick" class="lens pick">Elegir</button><button type="button" id="btnLens" class="lens">Lente</button></div>
       <div class="alts" id="alts" hidden><div class="altHead"><p id="altTitle"></p><button type="button" id="altClose" aria-label="Cerrar">✕</button></div><div class="altList" id="altList"></div></div>
+      <div class="alts tanda" id="tanda" hidden>
+        <div class="altHead"><p>Tanda</p><button type="button" id="tandaClose" aria-label="Cerrar">✕</button></div>
+        <label class="field" id="condWrap" hidden><span>Estado de las cartas</span><select id="sCond"></select></label>
+        <label class="field"><span>Idioma de la tanda</span><select id="sLang"></select></label>
+        <label class="field"><span>Edición</span><select id="sSet"><option value="">Todas</option></select></label>
+        <label class="toggle"><input type="checkbox" id="sRev"><span>Tanda de reverse</span></label>
+        <button type="button" id="tandaOk" class="primary">Listo</button>
+      </div>
       <div class="start" id="start">
         <div class="start-in">
           <h1>Escanear cartas</h1>
@@ -42,10 +50,7 @@
     </div>
     <div class="session">
       <div class="seg" id="sMode" role="group" aria-label="Destino de lo escaneado"><button type="button" data-m="inv">Inventario</button><button type="button" data-m="buy">Compra</button></div>
-      <label class="field" id="condWrap" hidden><span>Estado de las cartas</span><select id="sCond"></select></label>
-      <label class="field"><span>Idioma de la tanda</span><select id="sLang"></select></label>
-      <label class="field"><span>Edición</span><select id="sSet"><option value="">Todas</option></select></label>
-      <label class="toggle"><input type="checkbox" id="sRev"><span>Tanda de reverse</span></label>
+      <button type="button" id="btnTanda" class="tandaBtn" aria-label="Ajustar idioma, edición y estado de la tanda"><span id="tandaTxt"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
     </div>
     <div class="last" id="last" hidden>
       <img id="lImg" alt="">
@@ -191,8 +196,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=16"></script>
-<script src="js/ebay.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/recog.js?v=17"></script>
+<script src="js/ebay.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>

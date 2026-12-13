@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 16;
+  const VERSION = 17;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -86,19 +86,26 @@
     let g = null, lastS = '';
     for (const s of SETS) { if (s.s !== lastS) { g = document.createElement('optgroup'); g.label = s.s; $('sSet').append(g); lastS = s.s; } g.append(new Option(s.n + (s.c ? ' (' + s.c + ')' : ''), s.k)); }
     $('sLang').value = state.sess.lang; $('sSet').value = state.sess.set; $('sRev').checked = state.sess.rev;
-    $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); };
-    $('sSet').onchange = () => { state.sess.set = $('sSet').value; save(); };
-    $('sRev').onchange = () => { state.sess.rev = $('sRev').checked; save(); };
+    $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); tandaTxt(); };
+    $('sSet').onchange = () => { state.sess.set = $('sSet').value; save(); tandaTxt(); };
+    $('sRev').onchange = () => { state.sess.rev = $('sRev').checked; save(); tandaTxt(); };
     for (const c of Object.keys(state.cfg.buy.conds)) $('sCond').add(new Option(COND_N[c] || c, c));
     $('sCond').value = state.buy.cond;
-    $('sCond').onchange = () => { state.buy.cond = $('sCond').value; save(); };
+    $('sCond').onchange = () => { state.buy.cond = $('sCond').value; save(); tandaTxt(); };
+    // Ajustes de la tanda en una hoja sobre la cámara, para dejarle más espacio a la cámara.
+    $('btnTanda').onclick = () => { closeAlts(); $('tanda').hidden = false; };
+    $('tandaClose').onclick = $('tandaOk').onclick = () => { $('tanda').hidden = true; };
     document.querySelectorAll('#sMode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
     setMode(state.sess.mode || 'inv', true);
+  }
+  function tandaTxt() {
+    const set = byK[state.sess.set];
+    $('tandaTxt').textContent = [S.LANGS[state.sess.lang]?.n || '', set ? set.c || set.n : 'Todas las ediciones', state.sess.mode === 'buy' ? state.buy.cond : '', state.sess.rev ? 'Reverse' : ''].filter(Boolean).join(' · ');
   }
   function setMode(m, quiet) {
     state.sess.mode = m === 'buy' ? 'buy' : 'inv'; save();
     document.querySelectorAll('#sMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === state.sess.mode)));
-    $('condWrap').hidden = state.sess.mode !== 'buy';
+    $('condWrap').hidden = state.sess.mode !== 'buy'; tandaTxt();
     document.body.classList.toggle('buying', state.sess.mode === 'buy');
     updCount();
     if (!quiet) toast(state.sess.mode === 'buy' ? 'Modo compra: lo que escanees va a la compra en curso.' : 'Modo inventario: lo que escanees va a "Por subir a eBay".');
@@ -198,8 +205,10 @@
   // El marco siempre conserva la forma de una carta (63 × 88), según el espacio de la cámara.
   function sizeGuide() {
     const cam = $('cam'), W = cam.clientWidth, H = cam.clientHeight; if (!W || !H) return;
-    const w = Math.max(90, Math.min(W * 0.72, 340, (H - 120) * 63 / 88));
-    guide.style.width = Math.round(w) + 'px'; guide.style.height = Math.round(w * 88 / 63) + 'px';
+    // Lo más grande posible (más detalle de la carta), dejando abajo el espacio de los botones de zoom.
+    const w = Math.max(90, Math.min(W * 0.84, 420, (H - 70) * 63 / 88)), h = w * 88 / 63;
+    guide.style.width = Math.round(w) + 'px'; guide.style.height = Math.round(h) + 'px';
+    guide.style.top = Math.round(Math.max(h / 2 + 6, (H - 52) / 2)) + 'px';
   }
   if (window.ResizeObserver) new ResizeObserver(sizeGuide).observe($('cam'));
   addEventListener('resize', sizeGuide);

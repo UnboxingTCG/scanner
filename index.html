@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=18">
+<link rel="stylesheet" href="app.css?v=19">
 </head>
 <body>
 <div id="app">
@@ -57,7 +57,7 @@
       <div class="lInfo">
         <p class="lName" id="lName"></p>
         <p class="lMeta" id="lMeta"></p>
-        <div class="lRow"><select id="lVar" aria-label="Variante"></select><button type="button" id="lFix" class="lFix" hidden>¿No es esta?</button></div>
+        <div class="lRow"><select id="lVar" aria-label="Variante"></select><select id="lLang" aria-label="Idioma"></select><button type="button" id="lFix" class="lFix" hidden>¿No es esta?</button></div>
         <p class="lPrice" id="lPrice"></p>
         <p class="lNote" id="lNote"></p>
       </div>
@@ -164,6 +164,7 @@
         <label class="toggle"><input type="checkbox" id="optScore"><span>Mostrar puntaje en la cámara</span></label>
         <label class="toggle"><input type="checkbox" id="optSound"><span>Pitido al reconocer</span></label>
         <label class="toggle"><input type="checkbox" id="optVib"><span>Vibrar al reconocer</span></label>
+        <label class="field"><span>Cartas detectadas en español se guardan como</span><select id="esAs"><option value="la">Latinoamérica</option><option value="es">Español (España)</option></select></label>
         <p id="idxInfo" class="info"></p>
       </div>
       <div class="card">
@@ -196,8 +197,9 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=18"></script>
-<script src="js/ebay.js?v=18"></script>
-<script src="js/app.js?v=18"></script>
+<script src="js/recog.js?v=19"></script>
+<script src="js/ebay.js?v=19"></script>
+<script src="js/lang.js?v=19"></script>
+<script src="js/app.js?v=19"></script>
 </body>
 </html>

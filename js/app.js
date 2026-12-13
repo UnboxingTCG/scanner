@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 18;
+  const VERSION = 19;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -14,7 +14,7 @@
     let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
     s = s || {};
     s.items = s.items || {};
-    s.cfg = Object.assign({ thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
+    s.cfg = Object.assign({ esAs: 'la', thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
     s.sess = Object.assign({ lang: 'en', set: '', rev: false, mode: 'inv' }, s.sess || {});
     // Tienda y compra: todo configurable (pensado para que otra tienda pueda usar la app con sus reglas).
     s.cfg.store = Object.assign({ name: 'UnboxingTCG', rut: '', contact: '' }, s.cfg.store || {});
@@ -42,6 +42,8 @@
     if (!s) return '';
     return s.im === 's' ? `https://images.scrydex.com/pokemon/${k}-${num}/${big ? 'large' : 'small'}` : `https://images.pokemontcg.io/${k}/${num}${big ? '_hires' : ''}.png`;
   }
+  // Idioma con que se guarda una carta: el elegido, o con "Detectar" el último detectado (se corrige al leer la carta).
+  const curLang = () => state.sess.lang === 'auto' ? (state.sess.lastLang || 'en') : state.sess.lang;
   function names(r, lang) { if (!r) return ''; return (lang === 'es' && r[4]) || (lang === 'la' && (r[5] || r[4])) || (lang === 'pt' && r[6]) || r[1]; }
   function variants(r, set) {
     let v = r && r[3] && r[3].length ? r[3].slice() : null;
@@ -82,11 +84,12 @@
 
   // ---------- sesión ----------
   function fillSelects() {
+    $('sLang').add(new Option('Detectar automáticamente', 'auto'));
     for (const [k, v] of Object.entries(S.LANGS)) $('sLang').add(new Option(v.n, k));
     let g = null, lastS = '';
     for (const s of SETS) { if (s.s !== lastS) { g = document.createElement('optgroup'); g.label = s.s; $('sSet').append(g); lastS = s.s; } g.append(new Option(s.n + (s.c ? ' (' + s.c + ')' : ''), s.k)); }
     $('sLang').value = state.sess.lang; $('sSet').value = state.sess.set; $('sRev').checked = state.sess.rev;
-    $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); tandaTxt(); };
+    $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); tandaTxt(); if (state.sess.lang === 'auto') preloadOCR(); };
     $('sSet').onchange = () => { state.sess.set = $('sSet').value; save(); tandaTxt(); };
     $('sRev').onchange = () => { state.sess.rev = $('sRev').checked; save(); tandaTxt(); };
     for (const c of Object.keys(state.cfg.buy.conds)) $('sCond').add(new Option(COND_N[c] || c, c));
@@ -100,7 +103,7 @@
   }
   function tandaTxt() {
     const set = byK[state.sess.set];
-    $('tandaTxt').textContent = [S.LANGS[state.sess.lang]?.n || '', set ? set.c || set.n : 'Todas las ediciones', state.sess.mode === 'buy' ? state.buy.cond : '', state.sess.rev ? 'Reverse' : ''].filter(Boolean).join(' · ');
+    $('tandaTxt').textContent = [state.sess.lang === 'auto' ? 'Idioma automático' : S.LANGS[state.sess.lang]?.n || '', set ? set.c || set.n : 'Todas las ediciones', state.sess.mode === 'buy' ? state.buy.cond : '', state.sess.rev ? 'Reverse' : ''].filter(Boolean).join(' · ');
   }
   function setMode(m, quiet) {
     state.sess.mode = m === 'buy' ? 'buy' : 'inv'; save();
@@ -307,7 +310,7 @@
   function showSugg(r, copy) {
     const [k, num] = r.id, cr = row(k, num), set = byK[k];
     $('sugg').hidden = false; sugg.miss = 0; sugg.copy = copy;
-    const nm = `${names(cr, state.sess.lang) || num} ${S.numFmt(set || {}, num)}`;
+    const nm = `${names(cr, curLang()) || num} ${S.numFmt(set || {}, num)}`;
     $('suggTxt').textContent = copy ? `¿Otra copia de ${nm}?` : `¿${nm}${set ? ' · ' + set.n : ''}?`;
     $('sugg').onclick = () => {
       if (copy && last && last.k === k && S.normN(last.num) === S.normN(num)) { add(last.k, last.num, last.v, last.lang, 1, last.ctx); beep(); renderLast(''); }
@@ -334,7 +337,7 @@
   function accept(r) {
     const [k, num] = r.id, set = byK[k], cr = row(k, num);
     lastSet = k;
-    const vs = variants(cr, set), lang = state.sess.lang;
+    const vs = variants(cr, set), lang = curLang();
     const ambiguous = vs.prim.length > 1;
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
     const c = curCtx();
@@ -346,6 +349,7 @@
     $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
     renderLast('');
     if (ambiguous && state.cfg.keyAnt && !state.sess.rev) askClaude(last);
+    if (state.sess.lang === 'auto') detectLang(last);
   }
   // Destino de lo escaneado: inventario (por subir a eBay) o la compra en curso (con el estado de la carta).
   const curCtx = () => ({ mode: state.sess.mode === 'buy' ? 'buy' : 'inv', cond: state.buy.cond || 'NM' });
@@ -376,12 +380,38 @@
     for (const x of last.vs.all) sel.add(new Option(S.vLabel(x), x));
     sel.value = last.v; sel.disabled = last.vs.all.length < 2;
     sel.onchange = () => setVariant(sel.value);
+    const ls = $('lLang'); ls.replaceChildren();
+    for (const [k, v] of Object.entries(S.LANGS)) ls.add(new Option(v.n, k));
+    ls.value = last.lang; ls.onchange = () => { moveLang(last, ls.value); state.sess.lastLang = ls.value; save(); renderLast(''); };
     const it = bagOf(last.ctx)[keyOf(last.k, last.num, last.v, last.lang, last.ctx)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;
     $('lFix').hidden = !(last.alts && last.alts.length);
     showPrice(last);
   }
+  // ---------- idioma automático ----------
+  function preloadOCR() { if (!window.LangOCR || LangOCR.ready) return; toast('Preparando el lector de idioma (unos 7 MB, solo la primera vez)…'); LangOCR.load().then(() => toast('Lector de idioma listo.')).catch(() => toast('No se pudo cargar el lector de idioma. Revisa tu conexión.')); }
+  function moveLang(item, nl) {
+    if (!item || nl === item.lang) return;
+    add(item.k, item.num, item.v, item.lang, -1, item.ctx); add(item.k, item.num, item.v, nl, 1, item.ctx);
+    item.lang = nl;
+  }
+  let langQ = Promise.resolve();
+  // Lee la mitad de abajo de la carta (ataques, debilidad/resistencia/retirada) y decide el idioma por palabras.
+  function detectLang(item) {
+    const g = cropRect(), c = document.createElement('canvas');
+    c.width = 1000; c.height = Math.round(1000 * (g.h * 0.5) / g.w);
+    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
+    x.drawImage(video, g.x, g.y + g.h * 0.5, g.w, g.h * 0.5, 0, 0, c.width, c.height);
+    item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
+    langQ = langQ.then(() => LangOCR.detect(c)).then(({ lang }) => {
+      let nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
+      if (!nl) { item.langNote = 'No pude leer el idioma: revísalo.'; }
+      else { item.langNote = ''; moveLang(item, nl); state.sess.lastLang = nl; save(); }
+      if (last === item) renderLast(item.langNote);
+    }).catch(() => { item.langNote = 'No se pudo leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); });
+  }
+
   // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.
   const money = n => 'US$' + n.toFixed(2);
   // Solo el precio de mercado de TCGplayer de la variante (sin la regla de precios de eBay).
@@ -416,7 +446,7 @@
       const b = document.createElement('button'); b.type = 'button'; b.className = 'alt';
       const im = document.createElement('img'); im.src = img(k, num, false); im.alt = ''; im.loading = 'lazy';
       const t = document.createElement('span');
-      const n1 = document.createElement('b'); n1.textContent = names(cr, state.sess.lang) || num;
+      const n1 = document.createElement('b'); n1.textContent = names(cr, curLang()) || num;
       const n2 = document.createElement('small'); n2.textContent = [set ? set.c || set.n : k, S.numFmt(set || {}, num), cr ? cr[2] : ''].filter(Boolean).join(' · ');
       t.append(n1, n2); b.append(im, t);
       b.onclick = () => {
@@ -807,7 +837,7 @@
     const c = state.cfg;
     const bind = (id, key, kind) => { const e = $(id); if (kind === 'chk') { e.checked = !!c[key]; e.onchange = () => { c[key] = e.checked; save(); }; } else { e.value = c[key] ?? ''; e.onchange = () => { c[key] = kind === 'num' ? parseFloat(e.value) : e.value.trim(); save(); }; } };
     bind('thr', 'thr', 'num'); bind('optScore', 'score', 'chk'); bind('optSound', 'sound', 'chk'); bind('optVib', 'vib', 'chk');
-    bind('keyAnt', 'keyAnt'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
+    bind('keyAnt', 'keyAnt'); bind('esAs', 'esAs'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
     const tv = () => $('thrV').textContent = Math.round(c.thr * 100) + '%'; tv(); $('thr').addEventListener('input', () => { c.thr = parseFloat($('thr').value); tv(); save(); });
     // Tienda
     const st = c.store, sb = (id, key) => { const e = $(id); e.value = st[key] || ''; e.onchange = () => { st[key] = e.value.trim(); save(); }; };
@@ -871,6 +901,7 @@
   (async () => {
     try { await loadData(); } catch (e) { $('startMsg').textContent = 'No se pudieron cargar los datos de cartas. Revisa tu conexión.'; return; }
     fillSelects(); bindCfg(); fillBuyForm(); updCount(); updIdx();
+    if (state.sess.lang === 'auto') setTimeout(preloadOCR, 1500);
     if (!navigator.mediaDevices?.getUserMedia) $('startMsg').textContent = 'Este navegador no permite usar la cámara aquí. Abre la app en Chrome o Safari.';
   })();
   if ('serviceWorker' in navigator) {

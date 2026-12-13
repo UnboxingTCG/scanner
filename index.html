@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=14">
+<link rel="stylesheet" href="app.css?v=15">
 </head>
 <body>
 <div id="app">
@@ -41,6 +41,8 @@
       </div>
     </div>
     <div class="session">
+      <div class="seg" id="sMode" role="group" aria-label="Destino de lo escaneado"><button type="button" data-m="inv">Inventario</button><button type="button" data-m="buy">Compra</button></div>
+      <label class="field" id="condWrap" hidden><span>Estado de las cartas</span><select id="sCond"></select></label>
       <label class="field"><span>Idioma de la tanda</span><select id="sLang"></select></label>
       <label class="field"><span>Edición</span><select id="sSet"><option value="">Todas</option></select></label>
       <label class="toggle"><input type="checkbox" id="sRev"><span>Tanda de reverse</span></label>
@@ -55,6 +57,29 @@
         <p class="lNote" id="lNote"></p>
       </div>
       <div class="lQty"><button id="lPlus" aria-label="Una más">+</button><output id="lQ">1</output><button id="lMinus" aria-label="Una menos">−</button></div>
+    </div>
+  </section>
+
+  <!-- COMPRA -->
+  <section id="v-buy" class="view">
+    <div class="pad">
+      <div class="head"><h2>Compra en curso</h2><span id="buySum" class="muted"></span></div>
+      <p class="muted">Pon la cámara en modo <b>Compra</b> y escanea las cartas del vendedor. La oferta sale del precio de mercado con tus tramos y descuentos (Ajustes → Compra). <span id="rateInfo"></span></p>
+      <p id="buyEmpty" class="empty">Todavía no hay cartas en esta compra.</p>
+      <div id="buyList"></div>
+      <button id="btnBulk" class="ghost">+ Agregar bulk sin escanear</button>
+      <div class="card total">
+        <div class="tot"><span>Valor de mercado</span><b id="buyMkt">$0</b></div>
+        <div class="tot big"><span>Oferta sugerida</span><b id="buyOffer">$0</b></div>
+        <p id="buyPct" class="muted small"></p>
+        <p id="buyMissing" class="info err" hidden></p>
+        <label class="field"><span>Vendedor (opcional)</span><input id="buySeller" autocomplete="off"></label>
+        <label class="field"><span>Forma de pago</span><select id="buyPay"><option>Efectivo</option><option>Transferencia</option><option>Crédito en tienda</option><option>Intercambio</option></select></label>
+        <label class="field"><span>Monto pagado (pesos)</span><input id="buyPaid" inputmode="numeric" autocomplete="off"></label>
+        <button id="btnBuyDone" class="primary" disabled>Cerrar compra y crear comprobante</button>
+        <button id="btnBuyClear" class="ghost">Descartar compra</button>
+      </div>
+      <div id="buyHistWrap" hidden><h3 class="hh">Compras anteriores</h3><div id="buyHist"></div></div>
     </div>
   </section>
 
@@ -112,6 +137,23 @@
         <p id="updInfo" class="info"></p>
       </div>
       <div class="card">
+        <h3>Tienda</h3>
+        <p class="muted">Aparece en los comprobantes de compra.</p>
+        <label class="field"><span>Nombre</span><input id="stName" autocomplete="organization"></label>
+        <label class="field"><span>RUT</span><input id="stRut" autocomplete="off"></label>
+        <label class="field"><span>Contacto (teléfono, Instagram…)</span><input id="stContact" autocomplete="off"></label>
+      </div>
+      <div class="card">
+        <h3>Compra</h3>
+        <p class="muted">Cuánto ofreces según el valor de mercado (TCGplayer) de cada carta, ya ajustado por idioma y estado.</p>
+        <div id="tiers" class="tiers"></div>
+        <h4 class="sub">Estado de la carta (% del valor)</h4>
+        <div id="conds" class="conds"></div>
+        <label class="toggle"><input type="checkbox" id="optLangAdj"><span>Aplicar descuento por idioma (español y Latinoamérica −20%, portugués −50%)</span></label>
+        <label class="toggle"><input type="checkbox" id="optRateAuto"><span>Dólar automático (dólar observado del Banco Central)</span></label>
+        <label class="field"><span>Dólar manual (si no hay internet o desactivas el automático)</span><input id="rateMan" inputmode="decimal" placeholder="950"></label>
+      </div>
+      <div class="card">
         <h3>Reconocimiento</h3>
         <label class="field"><span>Seguridad para aceptar una carta: <b id="thrV"></b></span><input type="range" id="thr" min="0.50" max="0.95" step="0.01"></label>
         <label class="toggle"><input type="checkbox" id="optScore"><span>Mostrar puntaje en la cámara</span></label>
@@ -139,6 +181,7 @@
 
   <nav class="tabs">
     <button data-v="scan" class="on"><svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><rect x="8" y="7" width="8" height="10" rx="1.5"/></svg>Escanear</button>
+    <button data-v="buy"><svg viewBox="0 0 24 24"><path d="M4 7h16l-1.5 11a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7z"/><path d="M9 7a3 3 0 0 1 6 0"/><path d="M12 11v5M9.5 13.5h5"/></svg>Compra</button>
     <button data-v="inv"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="11" height="15" rx="2"/><path d="M9 3h9a2 2 0 0 1 2 2v12"/></svg>Inventario</button>
     <button data-v="ebay"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>eBay</button>
     <button data-v="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Ajustes</button>
@@ -148,8 +191,8 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=14"></script>
-<script src="js/ebay.js?v=14"></script>
-<script src="js/app.js?v=14"></script>
+<script src="js/recog.js?v=15"></script>
+<script src="js/ebay.js?v=15"></script>
+<script src="js/app.js?v=15"></script>
 </body>
 </html>

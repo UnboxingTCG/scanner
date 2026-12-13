@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 14;
+  const VERSION = 15;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -15,7 +15,15 @@
     s = s || {};
     s.items = s.items || {};
     s.cfg = Object.assign({ thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
-    s.sess = Object.assign({ lang: 'en', set: '', rev: false }, s.sess || {});
+    s.sess = Object.assign({ lang: 'en', set: '', rev: false, mode: 'inv' }, s.sess || {});
+    // Tienda y compra: todo configurable (pensado para que otra tienda pueda usar la app con sus reglas).
+    s.cfg.store = Object.assign({ name: 'UnboxingTCG', rut: '', contact: '' }, s.cfg.store || {});
+    s.cfg.buy = Object.assign({
+      tiers: [{ max: 0.5, kind: 'fix', val: 10 }, { max: 2, kind: 'pct', val: 30 }, { max: 10, kind: 'pct', val: 45 }, { max: 50, kind: 'pct', val: 55 }, { max: 1e9, kind: 'pct', val: 65 }],
+      conds: { NM: 100, LP: 85, MP: 70, HP: 50, DMG: 30 }, langAdj: true, rateAuto: true, rate: 0
+    }, s.cfg.buy || {});
+    s.buy = Object.assign({ lines: {}, cond: 'NM', seller: '', pay: 'Efectivo', paid: '' }, s.buy || {});
+    s.purchases = s.purchases || [];
     return s;
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('No se pudo guardar en el celular. Descarga un respaldo.'); } }
@@ -68,6 +76,7 @@
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
     if (v === 'inv') renderInv();
+    if (v === 'buy') renderBuy();
     if (v !== 'scan') pauseLoop(); else resumeLoop();
   }
 
@@ -80,6 +89,19 @@
     $('sLang').onchange = () => { state.sess.lang = $('sLang').value; save(); };
     $('sSet').onchange = () => { state.sess.set = $('sSet').value; save(); };
     $('sRev').onchange = () => { state.sess.rev = $('sRev').checked; save(); };
+    for (const c of Object.keys(state.cfg.buy.conds)) $('sCond').add(new Option(COND_N[c] || c, c));
+    $('sCond').value = state.buy.cond;
+    $('sCond').onchange = () => { state.buy.cond = $('sCond').value; save(); };
+    document.querySelectorAll('#sMode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+    setMode(state.sess.mode || 'inv', true);
+  }
+  function setMode(m, quiet) {
+    state.sess.mode = m === 'buy' ? 'buy' : 'inv'; save();
+    document.querySelectorAll('#sMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === state.sess.mode)));
+    $('condWrap').hidden = state.sess.mode !== 'buy';
+    document.body.classList.toggle('buying', state.sess.mode === 'buy');
+    updCount();
+    if (!quiet) toast(state.sess.mode === 'buy' ? 'Modo compra: lo que escanees va a la compra en curso.' : 'Modo inventario: lo que escanees va a "Por subir a eBay".');
   }
 
   // ---------- cámara y reconocimiento ----------
@@ -274,7 +296,7 @@
     const nm = `${names(cr, state.sess.lang) || num} ${S.numFmt(set || {}, num)}`;
     $('suggTxt').textContent = copy ? `¿Otra copia de ${nm}?` : `¿${nm}${set ? ' · ' + set.n : ''}?`;
     $('sugg').onclick = () => {
-      if (copy && last && last.k === k && S.normN(last.num) === S.normN(num)) { add(last.k, last.num, last.v, last.lang, 1); beep(); renderLast(''); }
+      if (copy && last && last.k === k && S.normN(last.num) === S.normN(num)) { add(last.k, last.num, last.v, last.lang, 1, last.ctx); beep(); renderLast(''); }
       else { accept(r); lastAccepted = r.i; }
       hideSugg();
     };
@@ -301,8 +323,9 @@
     const vs = variants(cr, set), lang = state.sess.lang;
     const ambiguous = vs.prim.length > 1;
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
-    add(k, num, v, lang, 1);
-    last = { k, num, v, lang, vs, ambiguous, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
+    const c = curCtx();
+    add(k, num, v, lang, 1, c);
+    last = { k, num, v, lang, vs, ambiguous, ctx: c, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
     closeAlts();
     beep();
     guide.classList.add('hit'); setTimeout(() => guide.classList.remove('hit'), 600);
@@ -310,17 +333,22 @@
     renderLast('');
     if (ambiguous && state.cfg.keyAnt && !state.sess.rev) askClaude(last);
   }
-  function add(k, num, v, lang, n) {
-    const id = ikey(k, num, v, lang), cur = state.items[id];
+  // Destino de lo escaneado: inventario (por subir a eBay) o la compra en curso (con el estado de la carta).
+  const curCtx = () => ({ mode: state.sess.mode === 'buy' ? 'buy' : 'inv', cond: state.buy.cond || 'NM' });
+  const INV = { mode: 'inv', cond: 'NM' };
+  const bagOf = c => c.mode === 'buy' ? state.buy.lines : state.items;
+  const keyOf = (k, num, v, lang, c) => ikey(k, num, v, lang) + (c.mode === 'buy' ? '|' + c.cond : '');
+  function add(k, num, v, lang, n, c) {
+    c = c || curCtx();
+    const bag = bagOf(c), id = keyOf(k, num, v, lang, c), cur = bag[id];
     const q = (cur ? cur.qty : 0) + n;
-    if (q <= 0) delete state.items[id];
-    else state.items[id] = { k, num: String(num), v, lang, qty: q, ts: Date.now() };
+    if (q <= 0) delete bag[id];
+    else bag[id] = Object.assign(cur || {}, { k, num: String(num), v, lang, qty: q, ts: cur ? cur.ts : Date.now() }, c.mode === 'buy' ? { cond: c.cond } : {});
     save(); updCount();
   }
   function setVariant(nv) {
     if (!last || nv === last.v) return;
-    const cur = state.items[ikey(last.k, last.num, last.v, last.lang)]; const n = 1;
-    add(last.k, last.num, last.v, last.lang, -n); add(last.k, last.num, nv, last.lang, n);
+    add(last.k, last.num, last.v, last.lang, -1, last.ctx); add(last.k, last.num, nv, last.lang, 1, last.ctx);
     last.v = nv; renderLast('');
   }
   function renderLast(note) {
@@ -329,12 +357,12 @@
     $('last').hidden = false;
     $('lImg').src = img(last.k, last.num, false); $('lImg').alt = cr ? cr[1] : '';
     $('lName').textContent = names(cr, last.lang);
-    $('lMeta').textContent = [set ? set.n : last.k, S.numFmt(set || {}, last.num), cr ? cr[2] : '', S.LANGS[last.lang]?.n].filter(Boolean).join(' · ');
+    $('lMeta').textContent = [set ? set.n : last.k, S.numFmt(set || {}, last.num), cr ? cr[2] : '', S.LANGS[last.lang]?.n, last.ctx.mode === 'buy' ? 'Compra · ' + last.ctx.cond : ''].filter(Boolean).join(' · ');
     const sel = $('lVar'); sel.replaceChildren();
     for (const x of last.vs.all) sel.add(new Option(S.vLabel(x), x));
     sel.value = last.v; sel.disabled = last.vs.all.length < 2;
     sel.onchange = () => setVariant(sel.value);
-    const it = state.items[ikey(last.k, last.num, last.v, last.lang)];
+    const it = bagOf(last.ctx)[keyOf(last.k, last.num, last.v, last.lang, last.ctx)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;
     $('lFix').hidden = !(last.alts && last.alts.length);
@@ -350,10 +378,18 @@
     const b = document.createElement('b'); b.textContent = money(base); el.append(b);
   }
   function showPrice(item) {
-    const el = $('lPrice'), set = byK[item.k], key = item.k + item.num + item.v + item.lang;
+    const el = $('lPrice'), set = byK[item.k], key = item.k + item.num + item.v + item.lang + (item.ctx ? item.ctx.mode + item.ctx.cond : '');
     if (el.dataset.key === key && el.textContent) return;
     el.dataset.key = key; el.textContent = 'Buscando precio…';
-    S.priceFor(set, item.num, item.v).then(({ base }) => { if (el.dataset.key === key) priceText(el, base); })
+    S.priceFor(set, item.num, item.v).then(({ base }) => {
+      if (el.dataset.key !== key) return;
+      priceText(el, base);
+      if (item.ctx && item.ctx.mode === 'buy') {
+        const line = state.buy.lines[keyOf(item.k, item.num, item.v, item.lang, item.ctx)];
+        if (line) { line.usd = base || 0; save(); }
+        loadRate().then(() => { if (el.dataset.key !== key || !base) return; const u = unitValue({ usd: base, lang: item.lang, cond: item.ctx.cond }); el.append(' · oferta '); const b = document.createElement('b'); b.textContent = clp(u.offer); el.append(b); });
+      }
+    })
       .catch(() => { if (el.dataset.key === key) el.textContent = 'Precio no disponible (¿sin internet?)'; });
   }
   // Lista de cartas parecidas: corrige la última aceptada ("¿No es esta?") o agrega una que no se reconoció ("Elegir").
@@ -370,7 +406,7 @@
       const n2 = document.createElement('small'); n2.textContent = [set ? set.c || set.n : k, S.numFmt(set || {}, num), cr ? cr[2] : ''].filter(Boolean).join(' · ');
       t.append(n1, n2); b.append(im, t);
       b.onclick = () => {
-        if (replace && last) { add(last.k, last.num, last.v, last.lang, -1); if (last.i >= 0) confus.set(last.i, a.i); last = null; }
+        if (replace && last) { add(last.k, last.num, last.v, last.lang, -1, last.ctx); if (last.i >= 0) confus.set(last.i, a.i); last = null; }
         accept({ ...a, alts: [] }); lastAccepted = a.i; hideSugg(); closeAlts();
       };
       box.append(b);
@@ -390,8 +426,8 @@
   $('lFix').onclick = () => { if (last && last.alts) openAlts(last.alts, true); };
   $('btnPick').onclick = () => openAlts(live && live.alts && live.score > 0.15 ? live.alts : [], false);
 
-  $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1); renderLast($('lNote').textContent); } };
-  $('lMinus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, -1); renderLast($('lNote').textContent); } };
+  $('lPlus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, 1, last.ctx); renderLast($('lNote').textContent); } };
+  $('lMinus').onclick = () => { if (last) { add(last.k, last.num, last.v, last.lang, -1, last.ctx); renderLast($('lNote').textContent); } };
 
   async function askClaude(item) {
     const c = cropRect(), big = document.createElement('canvas');
@@ -413,9 +449,216 @@
       const obs = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
       const nv = decide(item.vs, obs);
       if (last === item) { setVariant(nv); renderLast(''); }
-      else if (nv !== item.v) { add(item.k, item.num, item.v, item.lang, -1); add(item.k, item.num, nv, item.lang, 1); item.v = nv; }
+      else if (nv !== item.v) { add(item.k, item.num, item.v, item.lang, -1, item.ctx); add(item.k, item.num, nv, item.lang, 1, item.ctx); item.v = nv; }
     } catch (e) { if (last === item) renderLast('Claude no respondió (' + e.message + '). Revisa la variante.'); }
   }
+
+
+  // ---------- compra de colecciones ----------
+  const COND_N = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played', DMG: 'Dañada' };
+  const clp = n => '$' + Math.round(n).toLocaleString('es-CL');
+  let rate = { v: 0, src: '' };
+  // Dólar del día (mindicador.cl, dólar observado del Banco Central). Si no hay internet, el último guardado o el manual.
+  async function loadRate() {
+    const b = state.cfg.buy;
+    if (!b.rateAuto && b.rate > 0) { rate = { v: b.rate, src: 'manual' }; return rate; }
+    const c = state.rateCache;
+    if (c && Date.now() - c.t < 6 * 3600e3) { rate = { v: c.v, src: 'Banco Central · ' + c.d }; return rate; }
+    try {
+      const j = await (await fetch('https://mindicador.cl/api/dolar')).json();
+      const it = j.serie && j.serie[0];
+      if (!it || !(it.valor > 0)) throw 0;
+      state.rateCache = { v: it.valor, d: String(it.fecha).slice(0, 10), t: Date.now() }; save();
+      rate = { v: it.valor, src: 'Banco Central · ' + state.rateCache.d };
+    } catch (e) {
+      if (c) rate = { v: c.v, src: 'guardado · ' + c.d };
+      else if (b.rate > 0) rate = { v: b.rate, src: 'manual' };
+      else rate = { v: 0, src: '' };
+    }
+    return rate;
+  }
+  // Valor de mercado ajustado (idioma y estado) y oferta por unidad, según los tramos de la tienda.
+  function unitValue(x) {
+    const b = state.cfg.buy;
+    if (x.bulk) return { usd: 0, mkt: 0, offer: +x.each || 0, tier: -1 };
+    if (x.manual > 0) return { usd: 0, mkt: x.manual / ((b.tiers.find(t => t.kind === 'pct') || { val: 50 }).val / 100), offer: x.manual, tier: -2 };
+    if (!(x.usd > 0)) return { usd: 0, mkt: 0, offer: 0, tier: -3 };
+    const usd = x.usd * (b.langAdj ? (S.LANGS[x.lang]?.disc ?? 1) : 1) * ((b.conds[x.cond] ?? 100) / 100);
+    const ti = Math.max(0, b.tiers.findIndex(t => usd < t.max)), t = b.tiers[ti] || b.tiers[b.tiers.length - 1];
+    const mkt = usd * rate.v;
+    return { usd, mkt, offer: t.kind === 'fix' ? +t.val : mkt * t.val / 100, tier: ti };
+  }
+  function buyLines() { return Object.entries(state.buy.lines).map(([id, x]) => ({ id, ...x })); }
+  function buyTotals() {
+    let n = 0, mkt = 0, offer = 0, missing = 0, sOffer = 0;
+    for (const x of buyLines()) { const u = unitValue(x); n += x.qty; mkt += u.mkt * x.qty; offer += u.offer * x.qty; if (!x.bulk && u.mkt) sOffer += u.offer * x.qty; if (!x.bulk && !(x.usd > 0) && !(x.manual > 0) && x.usd !== undefined) missing += x.qty; }
+    return { n, mkt, offer: Math.round(offer), missing, sOffer };
+  }
+  const roundOffer = n => n >= 10000 ? Math.round(n / 1000) * 1000 : Math.round(n / 100) * 100;
+  function moveCond(x, nc) {
+    const it = state.buy.lines[x.id]; if (!it) return;
+    delete state.buy.lines[x.id];
+    const c = { mode: 'buy', cond: nc }, id = keyOf(x.k, x.num, x.v, x.lang, c), cur = state.buy.lines[id];
+    if (cur) cur.qty += it.qty; else state.buy.lines[id] = Object.assign(it, { cond: nc });
+    save(); renderBuy();
+  }
+  async function renderBuy() {
+    await loadRate();
+    $('rateInfo').textContent = rate.v ? `Dólar ${clp(rate.v)} (${rate.src})` : 'Sin tipo de cambio: escribe el valor del dólar en Ajustes → Compra.';
+    const list = buyLines().sort((a, b) => (b.bulk ? 1 : 0) - (a.bulk ? 1 : 0) || a.ts - b.ts);
+    const box = $('buyList'); box.replaceChildren();
+    $('buyEmpty').hidden = list.length > 0;
+    for (const x of list) {
+      const el = document.createElement('div'); el.className = 'it';
+      const info = document.createElement('div');
+      const n = document.createElement('div'); n.className = 'itn';
+      const m = document.createElement('div'); m.className = 'itm';
+      const pr = document.createElement('div'); pr.className = 'itp';
+      if (x.bulk) {
+        const ic = document.createElement('div'); ic.className = 'bulkIc'; ic.textContent = 'BULK'; el.append(ic);
+        n.textContent = x.label || 'Cartas sin escanear'; m.textContent = `${clp(+x.each)} c/u`;
+        info.append(n, m, pr);
+      } else {
+        const cr = row(x.k, x.num), set = byK[x.k];
+        const im = document.createElement('img'); im.loading = 'lazy'; im.src = img(x.k, x.num, false); im.alt = ''; el.append(im);
+        n.textContent = names(cr, x.lang) || x.num;
+        m.textContent = [set ? set.c || set.n : x.k, S.numFmt(set || {}, x.num), S.vLabel(x.v), x.lang !== 'en' ? S.LANGS[x.lang]?.n : ''].filter(Boolean).join(' · ');
+        const cs = document.createElement('select'); cs.className = 'cond'; cs.setAttribute('aria-label', 'Estado');
+        for (const c of Object.keys(state.cfg.buy.conds)) cs.add(new Option(c, c));
+        cs.value = x.cond; cs.onchange = () => moveCond(x, cs.value);
+        const tags = document.createElement('div'); tags.className = 'tags'; tags.append(cs);
+        info.append(n, m, tags, pr);
+        if (x.usd === undefined) queuePrice(() => S.priceFor(set, x.num, x.v).then(({ base }) => { const it = state.buy.lines[x.id]; if (it) { it.usd = base || 0; save(); paintLine(pr, { ...x, usd: it.usd }); renderBuyTotals(); } }).catch(() => {}));
+      }
+      paintLine(pr, x);
+      const qd = document.createElement('div'); qd.className = 'itq';
+      const mi = document.createElement('button'); mi.className = 'qb'; mi.textContent = '−'; mi.setAttribute('aria-label', 'Quitar una');
+      const o = document.createElement('output'); o.textContent = x.qty;
+      const pl = document.createElement('button'); pl.className = 'qb'; pl.textContent = '+'; pl.setAttribute('aria-label', 'Sumar una');
+      const bump = d => { const it = state.buy.lines[x.id]; if (!it) return; it.qty += d; if (it.qty <= 0) delete state.buy.lines[x.id]; save(); updCount(); renderBuy(); };
+      mi.onclick = () => bump(-1); pl.onclick = () => bump(1);
+      qd.append(mi, o, pl);
+      el.append(info, qd); box.append(el);
+    }
+    renderBuyTotals();
+    renderHistory();
+  }
+  function paintLine(pr, x) {
+    pr.replaceChildren();
+    const u = unitValue(x);
+    if (!x.bulk && x.usd === undefined) { pr.textContent = 'Buscando precio…'; return; }
+    if (u.tier === -3) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'lFix'; b.textContent = 'Sin precio: poner oferta a mano';
+      b.onclick = () => { const v = prompt('Oferta por unidad en pesos:', ''); const n = parseInt(String(v || '').replace(/\D/g, '')); if (n > 0) { state.buy.lines[x.id].manual = n; save(); renderBuy(); } };
+      pr.append(b); return;
+    }
+    const each = x.qty > 1 ? ` (${clp(u.offer)} c/u)` : '';
+    pr.append(x.bulk || u.tier === -2 ? 'Oferta ' : `Mercado ${clp(u.mkt)} · oferta `);
+    const b = document.createElement('b'); b.textContent = clp(u.offer * x.qty); pr.append(b, each);
+  }
+  function renderBuyTotals() {
+    const t = buyTotals();
+    $('buySum').textContent = t.n ? `${t.n} cartas · mercado ${clp(t.mkt)}` : '';
+    $('buyOffer').textContent = clp(t.offer);
+    $('buyMkt').textContent = clp(t.mkt);
+    $('buyPct').textContent = t.mkt ? `Las cartas escaneadas: ${Math.round(t.sOffer / t.mkt * 100)}% de su valor de mercado.` : '';
+    $('buyMissing').hidden = !t.missing; $('buyMissing').textContent = `${t.missing} carta(s) sin precio de mercado: ponles oferta a mano o quedan en $0.`;
+    $('buyPaid').placeholder = clp(roundOffer(t.offer)).slice(1);
+    $('btnBuyDone').disabled = !t.n;
+  }
+  $('btnBulk').onclick = () => {
+    const q = parseInt(String(prompt('¿Cuántas cartas bulk (sin escanear)?', '') || '').replace(/\D/g, ''));
+    if (!(q > 0)) return;
+    const t0 = state.cfg.buy.tiers[0], def = t0 && t0.kind === 'fix' ? t0.val : 10;
+    const e = parseInt(String(prompt('Pago por carta en pesos:', def) || '').replace(/\D/g, ''));
+    if (!(e >= 0)) return;
+    const label = (prompt('Descripción (opcional), por ejemplo "Comunes borde gris":', '') || '').trim();
+    state.buy.lines['bulk|' + Date.now()] = { bulk: true, qty: q, each: e, label: label || 'Cartas bulk sin escanear', ts: Date.now() };
+    save(); updCount(); renderBuy();
+  };
+  $('buySeller').oninput = () => { state.buy.seller = $('buySeller').value; save(); };
+  $('buyPay').onchange = () => { state.buy.pay = $('buyPay').value; save(); };
+  $('buyPaid').oninput = () => { state.buy.paid = $('buyPaid').value; save(); };
+  $('btnBuyClear').onclick = () => {
+    if (!confirm('¿Descartar la compra en curso? Se borran sus cartas (no toca el inventario).')) return;
+    const prev = JSON.parse(JSON.stringify(state.buy));
+    state.buy.lines = {}; state.buy.seller = ''; state.buy.paid = ''; save(); updCount(); renderBuy(); fillBuyForm();
+    toast('Compra descartada.', () => { state.buy = prev; save(); updCount(); renderBuy(); fillBuyForm(); });
+  };
+  function fillBuyForm() { $('buySeller').value = state.buy.seller || ''; $('buyPay').value = state.buy.pay || 'Efectivo'; $('buyPaid').value = state.buy.paid || ''; }
+  $('btnBuyDone').onclick = async () => {
+    await loadRate();
+    const t = buyTotals(), lines = buyLines();
+    if (!t.n) return;
+    const paid = parseInt(String($('buyPaid').value).replace(/\D/g, '')) || roundOffer(t.offer);
+    if (!confirm(`¿Cerrar la compra por ${clp(paid)}? Las cartas escaneadas pasan a "Por subir a eBay" y se guarda el comprobante.`)) return;
+    // El costo pagado se reparte entre las líneas según su oferta (queda guardado para calcular ganancias).
+    const k = t.offer > 0 ? paid / t.offer : 0;
+    const n = (state.purchases.reduce((a, p) => Math.max(a, p.n || 0), 0)) + 1;
+    const rec = { n, date: new Date().toISOString(), seller: state.buy.seller || '', pay: state.buy.pay || '', paid, offer: t.offer, mkt: Math.round(t.mkt), rate: rate.v, cards: t.n, lines: lines.map(x => { const u = unitValue(x); return { k: x.k, num: x.num, v: x.v, lang: x.lang, cond: x.cond, qty: x.qty, bulk: !!x.bulk, label: x.label, usd: x.usd || 0, mkt: Math.round(u.mkt), offer: Math.round(u.offer), fix: !x.bulk && (state.cfg.buy.tiers[u.tier] || {}).kind === 'fix', cost: Math.round(u.offer * k) }; }) };
+    for (const x of lines) if (!x.bulk) add(x.k, x.num, x.v, x.lang, x.qty, INV);
+    state.purchases.unshift(rec);
+    state.buy.lines = {}; state.buy.seller = ''; state.buy.paid = ''; save(); updCount(); fillBuyForm(); renderBuy();
+    if (last && last.ctx.mode === 'buy') { last = null; renderLast(''); }
+    await shareReceipt(rec);
+  };
+  function renderHistory() {
+    const box = $('buyHist'); box.replaceChildren();
+    $('buyHistWrap').hidden = !state.purchases.length;
+    for (const p of state.purchases.slice(0, 20)) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'hist';
+      const d = new Date(p.date);
+      b.innerHTML = '<span></span><b></b>';
+      b.firstChild.textContent = `#${String(p.n).padStart(4, '0')} · ${d.toLocaleDateString('es-CL')} · ${p.seller || 'Sin nombre'} · ${p.cards} cartas`;
+      b.lastChild.textContent = clp(p.paid);
+      b.onclick = () => shareReceipt(p);
+      box.append(b);
+    }
+  }
+  // Comprobante de compra como imagen (para mandar por WhatsApp o guardar).
+  async function shareReceipt(p) {
+    const st = state.cfg.store, W = 1080, pad = 64;
+    const rows = [];
+    let lowQ = 0, lowT = 0;
+    for (const x of p.lines) {
+      if (x.bulk) { rows.push([`${x.qty} × ${x.label || 'cartas bulk'}`, `${clp(x.offer)} c/u · sin escanear`, clp(x.offer * x.qty)]); continue; }
+      if (x.fix) { lowQ += x.qty; lowT += x.offer * x.qty; continue; }
+      const cr = row(x.k, x.num), set = byK[x.k];
+      rows.push([`${x.qty} × ${names(cr, x.lang) || x.num} ${set ? (set.c || '') + ' ' + S.numFmt(set, x.num) : ''}`, `${S.vLabel(x.v)} · ${x.cond}${x.lang !== 'en' ? ' · ' + (S.LANGS[x.lang]?.n || '') : ''}`, clp(x.offer * x.qty)]);
+    }
+    if (lowQ) rows.unshift([`${lowQ} × cartas de bajo valor`, 'Escaneadas, precio fijo por carta', clp(lowT)]);
+    const H = 520 + rows.length * 92 + 260;
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#e50314'; g.fillRect(0, 0, W, 190);
+    g.fillStyle = '#fff'; g.font = '900 56px Archivo, sans-serif'; g.fillText(st.name || 'Tienda', pad, 100);
+    g.font = '500 30px Inter, sans-serif'; g.fillText([st.rut ? 'RUT ' + st.rut : '', st.contact].filter(Boolean).join(' · '), pad, 150);
+    g.fillStyle = '#1a1a1d'; g.font = '800 44px Archivo, sans-serif'; g.fillText('Comprobante de compra de cartas', pad, 275);
+    g.font = '500 30px Inter, sans-serif'; g.fillStyle = '#6b6b73';
+    const d = new Date(p.date);
+    g.fillText(`N° ${String(p.n).padStart(4, '0')} · ${d.toLocaleDateString('es-CL')} ${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`, pad, 330);
+    g.fillText(`Vendedor: ${p.seller || '—'} · Pago: ${p.pay || '—'}`, pad, 375);
+    g.fillText(`${p.cards} cartas · dólar ${clp(p.rate)}`, pad, 420);
+    let y = 500;
+    g.strokeStyle = '#ececef'; g.lineWidth = 2;
+    for (const [a, b2, v] of rows) {
+      g.beginPath(); g.moveTo(pad, y - 40); g.lineTo(W - pad, y - 40); g.stroke();
+      g.fillStyle = '#1a1a1d'; g.font = '600 32px Inter, sans-serif'; g.fillText(fit(g, a, W - pad * 2 - 220), pad, y);
+      g.fillStyle = '#6b6b73'; g.font = '500 26px Inter, sans-serif'; g.fillText(fit(g, b2, W - pad * 2 - 220), pad, y + 36);
+      g.fillStyle = '#1a1a1d'; g.font = '700 32px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(v, W - pad, y); g.textAlign = 'left';
+      y += 92;
+    }
+    g.fillStyle = '#fde6e7'; g.fillRect(0, y, W, 150);
+    g.fillStyle = '#1a1a1d'; g.font = '800 40px Archivo, sans-serif'; g.fillText('Total pagado', pad, y + 92);
+    g.fillStyle = '#e50314'; g.font = '900 56px Archivo, sans-serif'; g.textAlign = 'right'; g.fillText(clp(p.paid), W - pad, y + 96); g.textAlign = 'left';
+    g.fillStyle = '#6b6b73'; g.font = '500 24px Inter, sans-serif'; g.fillText('Compra de cartas usadas entre particulares. Valores de referencia: TCGplayer.', pad, y + 210);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const name = `compra-${String(p.n).padStart(4, '0')}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Comprobante de compra' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function fit(g, t, w) { if (g.measureText(t).width <= w) return t; while (t.length > 3 && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; }
 
   // ---------- toast ----------
   function toast(msg, undo) {
@@ -424,6 +667,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 5000);
   }
   function updCount() {
+    if (state.sess.mode === 'buy') { const n = Object.values(state.buy.lines).reduce((a, x) => a + x.qty, 0); $('count').textContent = 'Compra: ' + n + (n === 1 ? ' carta' : ' cartas'); return; }
     const n = Object.values(state.items).reduce((a, x) => a + x.qty, 0);
     $('count').textContent = n === 1 ? '1 pendiente' : n + ' pendientes';
   }
@@ -460,8 +704,8 @@
       const mi = document.createElement('button'); mi.className = 'qb'; mi.textContent = '−'; mi.setAttribute('aria-label', 'Quitar una');
       const o = document.createElement('output'); o.textContent = x.qty;
       const pl = document.createElement('button'); pl.className = 'qb'; pl.textContent = '+'; pl.setAttribute('aria-label', 'Sumar una');
-      mi.onclick = () => { add(x.k, x.num, x.v, x.lang, -1); renderInv(); };
-      pl.onclick = () => { add(x.k, x.num, x.v, x.lang, 1); renderInv(); };
+      mi.onclick = () => { add(x.k, x.num, x.v, x.lang, -1, INV); renderInv(); };
+      pl.onclick = () => { add(x.k, x.num, x.v, x.lang, 1, INV); renderInv(); };
       qd.append(mi, o, pl);
       el.append(im, info, qd); g.append(el);
     }
@@ -551,6 +795,41 @@
     bind('thr', 'thr', 'num'); bind('optScore', 'score', 'chk'); bind('optSound', 'sound', 'chk'); bind('optVib', 'vib', 'chk');
     bind('keyAnt', 'keyAnt'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
     const tv = () => $('thrV').textContent = Math.round(c.thr * 100) + '%'; tv(); $('thr').addEventListener('input', () => { c.thr = parseFloat($('thr').value); tv(); save(); });
+    // Tienda
+    const st = c.store, sb = (id, key) => { const e = $(id); e.value = st[key] || ''; e.onchange = () => { st[key] = e.value.trim(); save(); }; };
+    sb('stName', 'name'); sb('stRut', 'rut'); sb('stContact', 'contact');
+    // Compra
+    const b = c.buy;
+    $('optLangAdj').checked = b.langAdj; $('optLangAdj').onchange = () => { b.langAdj = $('optLangAdj').checked; save(); };
+    $('optRateAuto').checked = b.rateAuto; $('optRateAuto').onchange = () => { b.rateAuto = $('optRateAuto').checked; state.rateCache = null; save(); };
+    $('rateMan').value = b.rate || ''; $('rateMan').onchange = () => { b.rate = parseFloat(String($('rateMan').value).replace(',', '.')) || 0; save(); };
+    renderTiers(); renderConds();
+  }
+  function renderTiers() {
+    const b = state.cfg.buy, box = $('tiers'); box.replaceChildren();
+    b.tiers.forEach((t, i) => {
+      const r = document.createElement('div'); r.className = 'tier';
+      const lo = i ? b.tiers[i - 1].max : 0;
+      const l = document.createElement('span'); l.textContent = t.max >= 1e8 ? `Desde US$${lo}` : `US$${lo} a`;
+      const mx = document.createElement('input'); mx.inputMode = 'decimal'; mx.value = t.max >= 1e8 ? '' : t.max; mx.hidden = t.max >= 1e8; mx.setAttribute('aria-label', 'Hasta US$');
+      mx.onchange = () => { const v = parseFloat(mx.value.replace(',', '.')); if (v > lo) { t.max = v; save(); renderTiers(); } else mx.value = t.max; };
+      const k = document.createElement('select'); k.add(new Option('% del mercado', 'pct')); k.add(new Option('$ fijo por carta', 'fix')); k.value = t.kind;
+      k.onchange = () => { t.kind = k.value; save(); };
+      const v = document.createElement('input'); v.inputMode = 'numeric'; v.value = t.val; v.setAttribute('aria-label', 'Valor');
+      v.onchange = () => { t.val = parseFloat(v.value.replace(',', '.')) || 0; save(); };
+      r.append(l, mx, k, v); box.append(r);
+    });
+  }
+  function renderConds() {
+    const b = state.cfg.buy, box = $('conds'); box.replaceChildren();
+    for (const [k, val] of Object.entries(b.conds)) {
+      const r = document.createElement('label'); r.className = 'cnd';
+      const l = document.createElement('span'); l.textContent = `${k} · ${COND_N[k] || ''}`;
+      const v = document.createElement('input'); v.inputMode = 'numeric'; v.value = val;
+      v.onchange = () => { b.conds[k] = Math.max(0, Math.min(100, parseFloat(v.value) || 0)); v.value = b.conds[k]; save(); };
+      const pc = document.createElement('i'); pc.textContent = '%';
+      r.append(l, v, pc); box.append(r);
+    }
   }
   function updIdx() {
     fetch('index/meta.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(m => info('idxInfo', m ? `Índice: ${m.count.toLocaleString('es-CL')} cartas, preparado el ${String(m.built).slice(0, 10)}.` : 'El índice de imágenes aún no está listo.', m ? 'ok' : 'err')).catch(() => info('idxInfo', 'El índice de imágenes aún no está listo.', 'err'));
@@ -577,7 +856,7 @@
   // ---------- inicio ----------
   (async () => {
     try { await loadData(); } catch (e) { $('startMsg').textContent = 'No se pudieron cargar los datos de cartas. Revisa tu conexión.'; return; }
-    fillSelects(); bindCfg(); updCount(); updIdx();
+    fillSelects(); bindCfg(); fillBuyForm(); updCount(); updIdx();
     if (!navigator.mediaDevices?.getUserMedia) $('startMsg').textContent = 'Este navegador no permite usar la cámara aquí. Abre la app en Chrome o Safari.';
   })();
   if ('serviceWorker' in navigator) {

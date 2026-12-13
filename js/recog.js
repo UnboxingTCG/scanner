@@ -57,7 +57,7 @@ window.Recog = (() => {
   function search(q, setK, qa) {
     const list = setK && st.bySet[setK] ? st.bySet[setK] : null;
     const D = st.dim, X = st.index, A = qa && st.art ? st.art : null, DA = A ? A.dim : 0, XA = A ? A.index : null;
-    let b1 = -9, i1 = -1, b2 = -9, f1 = 0, a1 = 0;
+    let b1 = -9, i1 = -1, b2 = -9, f1 = 0, a1 = 0, ia = -1, ba1 = -9, ba2 = -9;
     const top = []; // las 5 mejores (para "¿No es esta?")
     const n = list ? list.length : st.N;
     for (let t = 0; t < n; t++) {
@@ -68,13 +68,16 @@ window.Recog = (() => {
       if (A) { const oa = i * DA; for (let k = 0; k < DA; k++) sa += qa[k] * XA[oa + k]; }
       const c = A ? (s + sa) / 2 : s;
       if (c > b1) { b2 = b1; b1 = c; i1 = i; f1 = s; a1 = sa; } else if (c > b2) b2 = c;
+      if (A) { if (sa > ba1) { ba2 = ba1; ba1 = sa; ia = i; } else if (sa > ba2) ba2 = sa; }
       if (top.length < 5 || c > top[top.length - 1][0]) {
         let j = top.length; while (j > 0 && top[j - 1][0] < c) j--;
         top.splice(j, 0, [c, i]); if (top.length > 5) top.pop();
       }
     }
     return { i: i1, score: b1 / 127, second: b2 / 127, full: f1 / 127, art: a1 / 127, id: i1 >= 0 ? st.ids[i1] : null,
-      alts: top.map(([c, i]) => ({ i, id: st.ids[i], score: c / 127 })) };
+      alts: top.map(([c, i]) => ({ i, id: st.ids[i], score: c / 127 })),
+      // Mejor carta solo por la ilustración (sirve cuando el resto de la carta engaña: reverse Poké Ball, fundas, brillo).
+      artTop: ia >= 0 ? { i: ia, id: st.ids[ia], score: ba1 / 127, second: ba2 / 127 } : null };
   }
 
   return { load, embed, search, ART, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };

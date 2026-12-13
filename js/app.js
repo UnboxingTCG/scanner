@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 17;
+  const VERSION = 18;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -267,8 +267,13 @@
         let qa = null;
         if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
         const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all'], ...(lastSet ? [[R.search(q, lastSet, qa), 'last']] : [])];
-        for (const [r, mode] of tries) {
+        for (let [r, mode] of tries) {
           r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
+          // Segunda regla: solo la ilustración, más exigente (medida con videos reales; 0 errores en las pruebas).
+          if (!r.ok && r.artTop && r.artTop.score >= 0.58 && r.artTop.score - r.artTop.second >= 0.06) {
+            const a = r.artTop, alts = [{ i: a.i, id: a.id, score: a.score }, ...(r.alts || []).filter(x => x.i !== a.i)].slice(0, 5);
+            r = { ...r, i: a.i, id: a.id, gap: a.score - a.second, ok: true, mode: mode + '·ilustración', alts };
+          }
           if (r.ok && (!best || r.score > best.score)) best = r;
           if (!top || r.score > top.score) top = r;
         }

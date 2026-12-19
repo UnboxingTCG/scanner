@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 19;
+  const VERSION = 20;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -14,7 +14,7 @@
     let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
     s = s || {};
     s.items = s.items || {};
-    s.cfg = Object.assign({ esAs: 'la', thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
+    s.cfg = Object.assign({ readName: true, esAs: 'la', thr: 0.78, score: false, sound: true, vib: true, keyAnt: '', keyPtcg: '', ship: '', ret: '', pay: '', city: 'Los Angeles', live: false, cam: '', zoom: 2 }, s.cfg || {});
     s.sess = Object.assign({ lang: 'en', set: '', rev: false, mode: 'inv' }, s.sess || {});
     // Tienda y compra: todo configurable (pensado para que otra tienda pueda usar la app con sus reglas).
     s.cfg.store = Object.assign({ name: 'UnboxingTCG', rut: '', contact: '' }, s.cfg.store || {});
@@ -200,7 +200,7 @@
       await setZoom(state.cfg.zoom || 2);
     } catch (e) { $('startMsg').textContent = 'No se pudo abrir la cámara. Revisa el permiso de cámara del navegador para esta página.'; return; }
     if (!R.ready) {
-      try { await R.load(m => $('startMsg').textContent = m); updIdx(); }
+      try { await R.load(m => $('startMsg').textContent = m); updIdx(); prepNames(); }
       catch (e) { $('startMsg').textContent = 'El índice de imágenes todavía no está listo (GitHub lo prepara después de cada actualización). Vuelve a intentar en unos minutos.'; return; }
     }
     $('start').hidden = true; running = true; navigator.storage?.persist?.(); tick();
@@ -254,6 +254,32 @@
       return sum / (90 * 63);
     } catch (e) { return 99; }
   }
+  // ---------- lectura del nombre (OCR) ----------
+  // Diccionario de nombres para el OCR, y cartas LEGEND (medias cartas con textura de fondo, que se
+  // parecían a una mesa o un mouse pad) fuera de la aceptación automática en "Todas".
+  function prepNames() {
+    try {
+      if (!CardNames.ready) CardNames.build(CARDS, R.ids);
+      const ex = new Set(); R.ids.forEach((id, i) => { const r = row(id[0], id[1]); if (r && /LEGEND/.test(r[2] || '')) ex.add(i); });
+      R.setExclude(ex);
+    } catch (e) { console.error(e); }
+  }
+  let nameRead = null, ocrBusy = false;
+  function nameCanvas(g) {
+    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.02, h = g.h * 0.15;
+    c.width = 1200; c.height = Math.round(1200 * h / g.w);
+    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
+    x.drawImage(video, g.x, y0, g.w, h, 0, 0, c.width, c.height);
+    return c;
+  }
+  function readNameAsync(g) {
+    if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
+    ocrBusy = true;
+    LangOCR.readName(nameCanvas(g)).then(txt => {
+      const m = CardNames.match(txt);
+      nameRead = { t: Date.now(), txt, m, set: m ? new Set(m.idx) : null, strong: !!m && m.dist === 0 && m.word.length >= 5 };
+    }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
   async function tick() {
     timer = setTimeout(tick, 300);
     if (busy || !running || !video.videoWidth || document.hidden) return;
@@ -262,20 +288,36 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; nameRead = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      readNameAsync(g);
+      const nr = nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? nameRead : null;
       for (const sc of SCALES) {
         const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
         ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
         const q = await R.embed(cv);
         let qa = null;
         if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
-        const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all'], ...(lastSet ? [[R.search(q, lastSet, qa), 'last']] : [])];
+        const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all']];
         for (let [r, mode] of tries) {
           r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
-          // Segunda regla: solo la ilustración, más exigente (medida con videos reales; 0 errores en las pruebas).
-          if (!r.ok && r.artTop && r.artTop.score >= 0.58 && r.artTop.score - r.artTop.second >= 0.06) {
+          // Segunda regla: solo la ilustración (reverse Poké Ball, fundas), con umbral medido en 4 videos reales.
+          if (!r.ok && r.artTop && r.artTop.score >= 0.62 && r.artTop.score - r.artTop.second >= 0.08) {
             const a = r.artTop, alts = [{ i: a.i, id: a.id, score: a.score }, ...(r.alts || []).filter(x => x.i !== a.i)].slice(0, 5);
             r = { ...r, i: a.i, id: a.id, gap: a.score - a.second, ok: true, mode: mode + '·ilustración', alts };
+          }
+          // Nombre leído en la carta: si es claro y la imagen apunta a otra carta, manda el nombre.
+          if (nr) {
+            if (r.ok && nr.strong && !nr.set.has(r.i)) r.ok = false;
+            if (!r.ok) {
+              const list = state.sess.set ? nr.m.idx.filter(i => R.ids[i][0] === state.sess.set) : nr.m.idx;
+              if (list.length) {
+                const rn = R.search(q, '', qa, list); rn.gap = rn.score - rn.second;
+                if (rn.score >= 0.33 && (rn.gap >= 0.03 || list.length === 1)) {
+                  const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
+                  r = { ...rn, gap: Math.max(rn.gap, 0.1), ok: true, mode: mode + '·nombre', alts, artTop: r.artTop };
+                }
+              }
+            }
           }
           if (r.ok && (!best || r.score > best.score)) best = r;
           if (!top || r.score > top.score) top = r;
@@ -286,7 +328,7 @@
     busy = false;
   }
   function handle(r) {
-    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}`; }
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? '  [' + nameRead.m.name + ']' : ''}`; }
     else $('score').hidden = true;
     const t = TH();
     guide.classList.toggle('seen', r.score > t.seen);
@@ -390,7 +432,7 @@
     showPrice(last);
   }
   // ---------- idioma automático ----------
-  function preloadOCR() { if (!window.LangOCR || LangOCR.ready) return; toast('Preparando el lector de idioma (unos 7 MB, solo la primera vez)…'); LangOCR.load().then(() => toast('Lector de idioma listo.')).catch(() => toast('No se pudo cargar el lector de idioma. Revisa tu conexión.')); }
+  function preloadOCR() { if (!window.LangOCR || LangOCR.ready) return; LangOCR.load().catch(() => toast('No se pudo cargar el lector de texto (nombre e idioma). Revisa tu conexión.')); }
   function moveLang(item, nl) {
     if (!item || nl === item.lang) return;
     add(item.k, item.num, item.v, item.lang, -1, item.ctx); add(item.k, item.num, item.v, nl, 1, item.ctx);
@@ -398,15 +440,30 @@
   }
   let langQ = Promise.resolve();
   // Lee la mitad de abajo de la carta (ataques, debilidad/resistencia/retirada) y decide el idioma por palabras.
-  function detectLang(item) {
+  function langCanvas() {
     const g = cropRect(), c = document.createElement('canvas');
     c.width = 1000; c.height = Math.round(1000 * (g.h * 0.5) / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, g.y + g.h * 0.5, g.w, g.h * 0.5, 0, 0, c.width, c.height);
+    return c;
+  }
+  // Hasta 3 lecturas (con la carta aún en el marco); vale el idioma que más veces salga.
+  function detectLang(item) {
     item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
-    langQ = langQ.then(() => LangOCR.detect(c)).then(({ lang }) => {
-      let nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
-      if (!nl) { item.langNote = 'No pude leer el idioma: revísalo.'; }
+    const votes = {};
+    const once = async n => {
+      if (last !== item && n > 0) return;
+      const { lang } = await LangOCR.detect(langCanvas());
+      if (lang) votes[lang] = (votes[lang] || 0) + 1;
+      const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+      if (best && (best[1] >= 2 || n >= 2 || (n >= 1 && Object.keys(votes).length === 1))) return best[0];
+      if (n >= 2) return best ? best[0] : null;
+      await new Promise(r => setTimeout(r, 300));
+      return once(n + 1);
+    };
+    langQ = langQ.then(() => once(0)).then(lang => {
+      const nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
+      if (!nl) item.langNote = 'No pude leer el idioma: revísalo.';
       else { item.langNote = ''; moveLang(item, nl); state.sess.lastLang = nl; save(); }
       if (last === item) renderLast(item.langNote);
     }).catch(() => { item.langNote = 'No se pudo leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); });
@@ -837,7 +894,8 @@
     const c = state.cfg;
     const bind = (id, key, kind) => { const e = $(id); if (kind === 'chk') { e.checked = !!c[key]; e.onchange = () => { c[key] = e.checked; save(); }; } else { e.value = c[key] ?? ''; e.onchange = () => { c[key] = kind === 'num' ? parseFloat(e.value) : e.value.trim(); save(); }; } };
     bind('thr', 'thr', 'num'); bind('optScore', 'score', 'chk'); bind('optSound', 'sound', 'chk'); bind('optVib', 'vib', 'chk');
-    bind('keyAnt', 'keyAnt'); bind('esAs', 'esAs'); bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
+    bind('keyAnt', 'keyAnt'); bind('esAs', 'esAs');
+    $('optReadName').checked = c.readName; $('optReadName').onchange = () => { c.readName = $('optReadName').checked; save(); if (c.readName) preloadOCR(); }; bind('polShip', 'ship'); bind('polRet', 'ret'); bind('polPay', 'pay'); bind('locCity', 'city'); bind('optLive', 'live', 'chk');
     const tv = () => $('thrV').textContent = Math.round(c.thr * 100) + '%'; tv(); $('thr').addEventListener('input', () => { c.thr = parseFloat($('thr').value); tv(); save(); });
     // Tienda
     const st = c.store, sb = (id, key) => { const e = $(id); e.value = st[key] || ''; e.onchange = () => { st[key] = e.value.trim(); save(); }; };
@@ -901,7 +959,7 @@
   (async () => {
     try { await loadData(); } catch (e) { $('startMsg').textContent = 'No se pudieron cargar los datos de cartas. Revisa tu conexión.'; return; }
     fillSelects(); bindCfg(); fillBuyForm(); updCount(); updIdx();
-    if (state.sess.lang === 'auto') setTimeout(preloadOCR, 1500);
+    if (state.sess.lang === 'auto' || state.cfg.readName) setTimeout(preloadOCR, 1500);
     if (!navigator.mediaDevices?.getUserMedia) $('startMsg').textContent = 'Este navegador no permite usar la cámara aquí. Abre la app en Chrome o Safari.';
   })();
   if ('serviceWorker' in navigator) {

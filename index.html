@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=19">
+<link rel="stylesheet" href="app.css?v=20">
 </head>
 <body>
 <div id="app">
@@ -164,6 +164,7 @@
         <label class="toggle"><input type="checkbox" id="optScore"><span>Mostrar puntaje en la cámara</span></label>
         <label class="toggle"><input type="checkbox" id="optSound"><span>Pitido al reconocer</span></label>
         <label class="toggle"><input type="checkbox" id="optVib"><span>Vibrar al reconocer</span></label>
+        <label class="toggle"><input type="checkbox" id="optReadName"><span>Leer el nombre de la carta para confirmarla (más exacto; descarga un lector de texto de 7 MB la primera vez)</span></label>
         <label class="field"><span>Cartas detectadas en español se guardan como</span><select id="esAs"><option value="la">Latinoamérica</option><option value="es">Español (España)</option></select></label>
         <p id="idxInfo" class="info"></p>
       </div>
@@ -197,9 +198,10 @@
 <canvas id="cv" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
-<script src="js/recog.js?v=19"></script>
-<script src="js/ebay.js?v=19"></script>
-<script src="js/lang.js?v=19"></script>
-<script src="js/app.js?v=19"></script>
+<script src="js/recog.js?v=20"></script>
+<script src="js/ebay.js?v=20"></script>
+<script src="js/names.js?v=20"></script>
+<script src="js/lang.js?v=20"></script>
+<script src="js/app.js?v=20"></script>
 </body>
 </html>

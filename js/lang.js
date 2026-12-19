@@ -3,13 +3,14 @@
 window.LangOCR = (() => {
   const strip = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   // Palabras que aparecen en casi todas las cartas (barra de debilidad, ataques, textos de reglas).
+  // Solo palabras propias de cada idioma (las compartidas, como "ataque" o "energia" en español y portugués, confunden).
   const W = {
-    es: 'debilidad resistencia retirada dano roba carta cartas tu rival este ataque energia mano baraja banca puntos descartes contrincante adjunta une busca habilidad fase evoluciona basico entrenador partidario objeto estadio',
-    pt: 'fraqueza resistencia recuo dano compre cartas seu oponente ataque energia mao baralho banco pontos descarte ligue procure habilidade estagio evolui basico treinador apoiador item estadio',
-    en: 'weakness resistance retreat damage draw card cards your opponent this attack energy hand deck bench points discard attach search ability stage evolves basic trainer supporter item stadium',
-    fr: 'faiblesse resistance retraite degats piochez carte cartes votre adversaire attaque energie main banc points defausse talent niveau evolue base dresseur supporter objet stade',
-    de: 'schwache resistenz ruckzug schadenspunkte ziehe karte karten deine gegner angriff energie hand deck bank ablagestapel fahigkeit phase entwickelt basis trainer unterstutzer item stadion',
-    it: 'debolezza resistenza ritirata danni pesca carta carte tuo avversario attacco energia mano mazzo panchina punti scarti abilita fase evoluzione base allenatore aiuto strumento stadio'
+    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano el los del una con mano pokemon',
+    pt: 'fraqueza recuo compre seu sua oponente mao baralho banco pontos descarte ligue procure habilidade estagio evolui treinador apoiador voce cada os do da uma com nao',
+    en: 'weakness retreat damage draw card cards your opponent this attack energy hand bench discard attach search ability stage evolves basic trainer supporter stadium the of and to with',
+    fr: 'faiblesse retraite degats piochez carte votre adversaire attaque energie main banc defausse talent niveau evolue dresseur objet stade les des du ce',
+    de: 'schwache resistenz ruckzug schadenspunkte ziehe karte karten deine dein gegner angriff bank ablagestapel fahigkeit entwickelt unterstutzer stadion und der die',
+    it: 'debolezza resistenza ritirata danni pesca tuo avversario attacco mazzo panchina punti scarti abilita evoluzione allenatore aiuto strumento stadio il della'
   };
   const SETS = Object.fromEntries(Object.entries(W).map(([k, v]) => [k, new Set(v.split(' '))]));
   function classify(text) {
@@ -40,5 +41,18 @@ window.LangOCR = (() => {
     const { data } = await w.recognize(canvas);
     return { lang: classify(data.text || ''), text: data.text || '' };
   }
-  return { load, detect, classify, get ready() { return !!worker; } };
+  // Nombre: se quedan solo las palabras de letra más grande de la franja superior (el nombre),
+  // no el "Evoluciona de…" ni el "BÁSICO", que van en letra chica.
+  async function readName(canvas) {
+    const w = await load();
+    const { data } = await w.recognize(canvas, {}, { text: true, blocks: true });
+    const words = [];
+    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || []) {
+      const h = wd.bbox.y1 - wd.bbox.y0; if (/[A-Za-z]{3,}/.test(wd.text)) words.push({ t: wd.text, h, c: wd.confidence });
+    }
+    if (!words.length) return '';
+    const mh = Math.max(...words.map(x => x.h));
+    return words.filter(x => x.h >= mh * 0.7).map(x => x.t).join(' ');
+  }
+  return { load, detect, readName, classify, get ready() { return !!worker; } };
 })();

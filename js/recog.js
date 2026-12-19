@@ -54,14 +54,18 @@ window.Recog = (() => {
 
   // Devuelve la carta más parecida y la segunda (de otra carta) para medir la diferencia.
   // Con qa (huella de la ilustración) el puntaje es el promedio de carta completa e ilustración.
-  function search(q, setK, qa) {
-    const list = setK && st.bySet[setK] ? st.bySet[setK] : null;
+  // only: lista de índices donde buscar (p. ej. las cartas con el nombre leído). excl: cartas que no se aceptan solas en "Todas".
+  let excl = null;
+  function search(q, setK, qa, only) {
+    const list = only || (setK && st.bySet[setK] ? st.bySet[setK] : null);
+    const ex = !list ? excl : null;
     const D = st.dim, X = st.index, A = qa && st.art ? st.art : null, DA = A ? A.dim : 0, XA = A ? A.index : null;
     let b1 = -9, i1 = -1, b2 = -9, f1 = 0, a1 = 0, ia = -1, ba1 = -9, ba2 = -9;
     const top = []; // las 5 mejores (para "¿No es esta?")
     const n = list ? list.length : st.N;
     for (let t = 0; t < n; t++) {
       const i = list ? list[t] : t, off = i * D;
+      if (ex && ex.has(i)) continue;
       let s = 0;
       for (let k = 0; k < D; k++) s += q[k] * X[off + k];
       let sa = 0;
@@ -80,5 +84,5 @@ window.Recog = (() => {
       artTop: ia >= 0 ? { i: ia, id: st.ids[ia], score: ba1 / 127, second: ba2 / 127 } : null };
   }
 
-  return { load, embed, search, ART, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };
+  return { load, embed, search, ART, setExclude(set) { excl = set; }, get ids() { return st.ids; }, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };
 })();

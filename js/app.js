@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 21;
+  const VERSION = 22;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -264,9 +264,9 @@
       R.setExclude(ex);
     } catch (e) { console.error(e); }
   }
-  let nameRead = null, ocrBusy = false;
+  let nameRead = null, ocrBusy = false, nameHist = [];
   function nameCanvas(g) {
-    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.02, h = g.h * 0.15;
+    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.02, h = g.h * 0.22;
     c.width = 1200; c.height = Math.round(1200 * h / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, y0, g.w, h, 0, 0, c.width, c.height);
@@ -277,7 +277,10 @@
     ocrBusy = true;
     LangOCR.readName(nameCanvas(g)).then(txt => {
       const m = CardNames.match(txt);
-      nameRead = { t: Date.now(), txt, m, set: m ? new Set(m.idx) : null, strong: !!m && ((m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10)) };
+      const now = Date.now();
+      if (m) nameHist.push({ t: now, n: m.name });
+      nameHist = nameHist.filter(x => now - x.t < 2500);
+      nameRead = { t: now, txt, m, count: m ? nameHist.filter(x => x.n === m.name).length : 0, set: m ? new Set(m.idx) : null, strong: !!m && ((m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10)) };
     }).catch(() => {}).finally(() => { ocrBusy = false; });
   }
   async function tick() {
@@ -288,7 +291,7 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; nameRead = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; nameRead = null; nameHist = []; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       readNameAsync(g);
       const nr = nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? nameRead : null;
       for (const sc of SCALES) {
@@ -310,7 +313,8 @@
           // Nombre leído en la carta: si es claro y la imagen apunta a otra carta, manda el nombre.
           if (nr) {
             if (r.ok && nr.strong && !nr.set.has(r.i)) r.ok = false;
-            if (!r.ok) {
+            // Un nombre dudoso solo cuenta si se leyó igual al menos dos veces (evita "Exeggcute" por "Exeggutor").
+            if (!r.ok && (nr.strong || nr.count >= 2)) {
               const list = state.sess.set ? nr.m.idx.filter(i => R.ids[i][0] === state.sess.set) : nr.m.idx;
               if (list.length) {
                 const rn = R.search(q, '', qa, list); rn.gap = rn.score - rn.second;

@@ -41,22 +41,50 @@ window.LangOCR = (() => {
     const { data } = await w.recognize(canvas);
     return { lang: classify(data.text || ''), text: data.text || '' };
   }
-  // Nombre: se quedan solo las palabras de letra más grande de la franja superior (el nombre),
-  // no el "Evoluciona de…" ni el "BÁSICO", que van en letra chica.
-  async function readName(canvas) {
-    const w = await load();
-    const { data } = await w.recognize(canvas, {}, { text: true, blocks: true });
+  // Umbral adaptativo (media local): separa letras oscuras de fondos con brillo o textura (reverse holo, madera).
+  function binarize(gray, w, h, bs = 41, C = 15) {
+    const I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let rs = 0; for (let x = 0; x < w; x++) { rs += gray[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + rs; } }
+    const out = new Uint8ClampedArray(w * h), r = bs >> 1;
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        const sum = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+        out[y * w + x] = gray[y * w + x] > sum / ((x1 - x0) * (y1 - y0)) - C ? 255 : 0;
+      }
+    }
+    return out;
+  }
+  // Elige el nombre entre las palabras leídas: letra grande (≥ 2,8% del ancho), sin la línea "Evoluciona de…".
+  function pickName(data, W) {
     const words = [];
     for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
-      // La línea "Evoluciona de Nickit" / "Evolves from…" nombra a otra carta: se descarta.
       if (/evol|from|\bdo\b/i.test(l.text || '')) continue;
-      for (const wd of l.words || []) {
-      const h = wd.bbox.y1 - wd.bbox.y0; if (/[A-Za-z]{3,}/.test(wd.text)) words.push({ t: wd.text, h, c: wd.confidence });
-      }
+      for (const wd of l.words || []) { const h = wd.bbox.y1 - wd.bbox.y0; if (/[A-Za-z]{3,}/.test(wd.text) && h >= W * 0.028) words.push({ t: wd.text, h }); }
     }
     if (!words.length) return '';
     const mh = Math.max(...words.map(x => x.h));
     return words.filter(x => x.h >= mh * 0.7).map(x => x.t).join(' ');
   }
-  return { load, detect, readName, classify, get ready() { return !!worker; } };
+  let turn = 0;
+  // Lee el nombre alternando dos versiones de la imagen (contraste simple / umbral adaptativo), porque cada una
+  // funciona mejor con distintas cartas.
+  async function readName(canvas) {
+    const w = await load();
+    const W = canvas.width, H = canvas.height, alt = (turn++ % 2) === 1;
+    let src = canvas;
+    if (alt) {
+      const x = canvas.getContext('2d', { willReadFrequently: true }), d = x.getImageData(0, 0, W, H), g = new Uint8ClampedArray(W * H);
+      for (let i = 0; i < W * H; i++) g[i] = d.data[i * 4] * 0.299 + d.data[i * 4 + 1] * 0.587 + d.data[i * 4 + 2] * 0.114;
+      const bw = binarize(g, W, H);
+      for (let i = 0; i < W * H; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = bw[i]; d.data[i * 4 + 3] = 255; }
+      const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').putImageData(d, 0, 0); src = c2;
+    }
+    await w.setParameters({ tessedit_pageseg_mode: alt ? '6' : '11' });
+    const { data } = await w.recognize(src, {}, { text: true, blocks: true });
+    await w.setParameters({ tessedit_pageseg_mode: '11' });
+    return pickName(data, W);
+  }
+  return { load, detect, readName, classify, binarize, pickName, get ready() { return !!worker; } };
 })();

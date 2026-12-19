@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 20;
+  const VERSION = 21;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -277,7 +277,7 @@
     ocrBusy = true;
     LangOCR.readName(nameCanvas(g)).then(txt => {
       const m = CardNames.match(txt);
-      nameRead = { t: Date.now(), txt, m, set: m ? new Set(m.idx) : null, strong: !!m && m.dist === 0 && m.word.length >= 5 };
+      nameRead = { t: Date.now(), txt, m, set: m ? new Set(m.idx) : null, strong: !!m && ((m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10)) };
     }).catch(() => {}).finally(() => { ocrBusy = false; });
   }
   async function tick() {
@@ -301,7 +301,9 @@
         for (let [r, mode] of tries) {
           r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
           // Segunda regla: solo la ilustración (reverse Poké Ball, fundas), con umbral medido en 4 videos reales.
-          if (!r.ok && r.artTop && r.artTop.score >= 0.62 && r.artTop.score - r.artTop.second >= 0.08) {
+          // Con el lector de nombres activo, esta regla solo vale si el nombre leído coincide (sola daba errores: Exeggutor → Caterpie).
+          const ocrOn = state.cfg.readName && window.LangOCR && LangOCR.ready;
+          if (!r.ok && r.artTop && r.artTop.score >= 0.62 && r.artTop.score - r.artTop.second >= 0.08 && (!ocrOn || (nr && nr.set.has(r.artTop.i)))) {
             const a = r.artTop, alts = [{ i: a.i, id: a.id, score: a.score }, ...(r.alts || []).filter(x => x.i !== a.i)].slice(0, 5);
             r = { ...r, i: a.i, id: a.id, gap: a.score - a.second, ok: true, mode: mode + '·ilustración', alts };
           }
@@ -312,9 +314,13 @@
               const list = state.sess.set ? nr.m.idx.filter(i => R.ids[i][0] === state.sess.set) : nr.m.idx;
               if (list.length) {
                 const rn = R.search(q, '', qa, list); rn.gap = rn.score - rn.second;
-                if (rn.score >= 0.33 && (rn.gap >= 0.03 || list.length === 1)) {
-                  const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
-                  r = { ...rn, gap: Math.max(rn.gap, 0.1), ok: true, mode: mode + '·nombre', alts, artTop: r.artTop };
+                let pick = null;
+                if (rn.score >= 0.33 && (rn.gap >= 0.03 || list.length === 1)) pick = { i: rn.i, id: rn.id, gap: rn.gap, m: '·nombre' };
+                // Entre las cartas con ese nombre, la ilustración decide cuando el resto de la carta engaña (reverse Poké Ball).
+                else if (rn.artTop && rn.artTop.score >= 0.50 && rn.artTop.score - rn.artTop.second >= 0.06) pick = { i: rn.artTop.i, id: rn.artTop.id, gap: rn.artTop.score - rn.artTop.second, m: '·nombre·ilustración' };
+                if (pick) {
+                  const alts = [{ i: pick.i, id: pick.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== pick.i)].slice(0, 5);
+                  r = { ...r, i: pick.i, id: pick.id, score: Math.max(rn.score, 0.33), gap: Math.max(pick.gap, 0.1), ok: true, mode: mode + pick.m, alts };
                 }
               }
             }

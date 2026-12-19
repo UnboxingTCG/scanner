@@ -47,8 +47,12 @@ window.LangOCR = (() => {
     const w = await load();
     const { data } = await w.recognize(canvas, {}, { text: true, blocks: true });
     const words = [];
-    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || []) {
+    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+      // La línea "Evoluciona de Nickit" / "Evolves from…" nombra a otra carta: se descarta.
+      if (/evol|from|\bdo\b/i.test(l.text || '')) continue;
+      for (const wd of l.words || []) {
       const h = wd.bbox.y1 - wd.bbox.y0; if (/[A-Za-z]{3,}/.test(wd.text)) words.push({ t: wd.text, h, c: wd.confidence });
+      }
     }
     if (!words.length) return '';
     const mh = Math.max(...words.map(x => x.h));

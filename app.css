@@ -146,9 +146,9 @@ body.buying .guide i{border-color:#ffd400}
 
 /* Panel de la última carta con alto fijo: la cámara no cambia de tamaño al contar cartas */
 .last{position:relative;height:118px;overflow:hidden}
-.last.empty>*:not(.lEmpty){visibility:hidden}
+.last.noCard>*:not(.lEmpty){visibility:hidden}
 .lEmpty{display:none;position:absolute;inset:0;margin:0;place-content:center;text-align:center;color:var(--mut);font-size:13.5px;font-weight:600;padding:0 16px}
-.last.empty .lEmpty{display:grid}
+.last.noCard .lEmpty{display:grid}
 .lRow{flex-wrap:nowrap;overflow:hidden}
 .lRow select{min-width:0;flex:0 1 auto}
 .lFix{white-space:nowrap}

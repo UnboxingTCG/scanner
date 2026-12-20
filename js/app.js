@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 27;
+  const VERSION = 28;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -292,7 +292,8 @@
   // Lecturas del número que corresponden a la carta del marco; solo cuentan las que existen en el catálogo.
   function numFor(q) {
     const by = new Map();
-    for (const h of numHist) { if (dotq(q, h.q) < 0.6) continue; const a = by.get(h.key) || []; a.push(h); by.set(h.key, a); }
+    const now = Date.now();
+    for (const h of numHist) { if (now - h.t > 30000 || dotq(q, h.q) < 0.6) continue; const a = by.get(h.key) || []; a.push(h); by.set(h.key, a); }
     let best = null;
     for (const a of by.values()) if (!best || a.length > best.length || (a.length === best.length && a[a.length - 1].t > best[best.length - 1].t)) best = a;
     if (!best) return null;
@@ -312,7 +313,8 @@
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
     const hasName = lastQ && nameFor(lastQ), hasNum = lastQ && numFor(lastQ);
     let num = (ocrTurn++ % 2) === 1;
-    if (hasName && !hasNum) num = true; else if (hasNum && !hasName) num = false;
+    // Si uno ya se leyó 2 veces para esta carta, se prioriza el otro; con 1 lectura se sigue alternando.
+    if (hasName && hasName.count >= 2 && !hasNum) num = true; else if (hasNum && hasNum.count >= 2 && !hasName) num = false;
     if (num) readNumAsync(g); else readNameAsync(g);
   }
   function nameCanvas(g) {
@@ -339,7 +341,9 @@
   // la lectura tarda 1–3 s en el celular, así que no basta con la última. Gana el nombre más leído.
   function nameFor(q) {
     const by = new Map();
+    const now = Date.now();
     for (const h of nameHist) {
+      if (now - h.t > 30000) continue;
       let d = 0; for (let k = 0; k < q.length; k++) d += q[k] * h.q[k];
       if (d < 0.6) continue;
       const a = by.get(h.m.name) || []; a.push(h); by.set(h.m.name, a);
@@ -358,7 +362,7 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; nameRead = null; nameCrop = null; lastNr = null; lastNb = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; nameRead = null; nameCrop = null; lastNr = null; lastNb = null; nameHist = []; numHist = []; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       // El nombre se lee en la escala donde mejor calzó la carta (la carta puede quedar más chica o baja que el marco).
       readTextAsync(nameCrop || g);
       const t0 = performance.now();
@@ -504,6 +508,8 @@
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
     const c = curCtx();
     accQ = lastQ;
+    // Lo leído ya se usó: la carta siguiente parte de cero (antes el nombre de una carta "pegaba" en la siguiente).
+    nameHist = []; numHist = [];
     add(k, num, v, lang, 1, c);
     last = { k, num, v, lang, vs, ambiguous, ctx: c, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
     closeAlts();

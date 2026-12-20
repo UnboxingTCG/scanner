@@ -5,7 +5,7 @@ window.LangOCR = (() => {
   // Palabras que aparecen en casi todas las cartas (barra de debilidad, ataques, textos de reglas).
   // Solo palabras propias de cada idioma (las compartidas, como "ataque" o "energia" en español y portugués, confunden).
   const W = {
-    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano el los del una con mano',
+    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano los las del una con mano retirada',
     pt: 'fraqueza recuo compre seu sua oponente mao baralho banco pontos descarte ligue procure habilidade estagio evolui treinador apoiador voce cada os do da uma com nao',
     en: 'weakness retreat damage draw card cards your opponent this attack energy hand bench discard attach search ability stage evolves basic trainer supporter stadium the of and to with',
     fr: 'faiblesse retraite degats piochez carte votre adversaire attaque energie main banc defausse talent niveau evolue dresseur objet stade les des du ce',
@@ -14,7 +14,7 @@ window.LangOCR = (() => {
   };
   const SETS = Object.fromEntries(Object.entries(W).map(([k, v]) => [k, new Set(v.split(' '))]));
   function classify(text) {
-    const words = strip(text).match(/[a-z]{2,}/g) || [];
+    const words = strip(text).match(/[a-z]{3,}/g) || []; // las de 2 letras (il, os, da…) salen mucho de basura del lector
     const sc = {};
     for (const k in SETS) { sc[k] = 0; for (const w of words) if (SETS[k].has(w)) sc[k]++; }
     const r = Object.entries(sc).sort((a, b) => b[1] - a[1]);

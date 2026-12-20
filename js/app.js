@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 23;
+  const VERSION = 24;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -264,9 +264,9 @@
       R.setExclude(ex);
     } catch (e) { console.error(e); }
   }
-  let nameRead = null, ocrBusy = false, nameHist = [];
+  let nameRead = null, ocrBusy = false, nameHist = [], nameCrop = null;
   function nameCanvas(g) {
-    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.02, h = g.h * 0.22;
+    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.03, h = g.h * 0.30;
     c.width = 1200; c.height = Math.round(1200 * h / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, y0, g.w, h, 0, 0, c.width, c.height);
@@ -291,8 +291,10 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; nameRead = null; nameHist = []; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
-      readNameAsync(g);
+      if (frameDetail(g) < 3) { live = null; nameRead = null; nameHist = []; nameCrop = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      // El nombre se lee en la escala donde mejor calzó la carta (la carta puede quedar más chica o baja que el marco).
+      readNameAsync(nameCrop || g);
+      let bestSc = null;
       const nr = nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? nameRead : null;
       for (const sc of SCALES) {
         const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
@@ -301,6 +303,7 @@
         let qa = null;
         if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
         const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all']];
+        if (!bestSc || tries[0][0].score > bestSc.s) bestSc = { s: tries[0][0].score, x: cx0, y: cy0, w: cw, h: ch };
         for (let [r, mode] of tries) {
           r.gap = r.score - r.second; r.ok = judge(r, mode); r.mode = mode;
           // Segunda regla: solo la ilustración (reverse Poké Ball, fundas), con umbral medido en 4 videos reales.
@@ -333,6 +336,7 @@
           if (!top || r.score > top.score) top = r;
         }
       }
+      if (bestSc) nameCrop = { x: bestSc.x, y: bestSc.y, w: bestSc.w, h: bestSc.h };
       live = remap(best || top); handle(live);
     } catch (e) { console.error(e); }
     busy = false;

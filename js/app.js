@@ -283,6 +283,8 @@
     x.drawImage(video, g.x, y0, g.w, Math.max(1, h), 0, 0, c.width, c.height);
     return c;
   }
+  // Misma carta en otra edición (mismo nombre en inglés): solo entonces se corrige sola la última contada.
+  const sameName = (l, r) => { const a = row(l.k, l.num), b = row(r.id[0], r.id[1]); return !!(a && b && a[1] === b[1]); };
   const dotq = (a, b) => { let d = 0; for (let k = 0; k < a.length; k++) d += a[k] * b[k]; return d; };
   // Lecturas del número que corresponden a la carta del marco; solo cuentan las que existen en el catálogo.
   function numFor(q) {
@@ -438,7 +440,7 @@
       const need = r.gap >= t.fast ? 2 : 3;
       if (cand.n >= need) {
         // La carta recién contada resultó ser otra edición según el número impreso: se corrige sola.
-        if (r.i !== lastAccepted && /número/.test(r.mode) && last && last.i === lastAccepted && accQ && lastQ && dotq(accQ, lastQ) >= 0.6 && !emptySeen) {
+        if (r.i !== lastAccepted && /número/.test(r.mode) && last && last.i === lastAccepted && accQ && lastQ && dotq(accQ, lastQ) >= 0.6 && !emptySeen && sameName(last, r)) {
           add(last.k, last.num, last.v, last.lang, -1, last.ctx); confus.set(last.i, r.i); last = null;
           accept(r); lastAccepted = r.i; hideSugg(); renderLast('Corregida por el número impreso.');
         }

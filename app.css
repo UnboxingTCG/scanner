@@ -145,7 +145,7 @@ body.buying .guide i{border-color:#ffd400}
 .alts.tanda select{width:100%}
 
 /* Panel de la última carta con alto fijo: la cámara no cambia de tamaño al contar cartas */
-.last{position:relative;height:118px;overflow:hidden}
+.last{position:relative;height:138px;overflow:hidden}
 .last.noCard>*:not(.lEmpty){visibility:hidden}
 .lEmpty{display:none;position:absolute;inset:0;margin:0;place-content:center;text-align:center;color:var(--mut);font-size:13.5px;font-weight:600;padding:0 16px}
 .last.noCard .lEmpty{display:grid}

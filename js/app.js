@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 28;
+  const VERSION = 29;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -539,9 +539,11 @@
     last.v = nv; renderLast('');
   }
   function renderLast(note) {
-    if (!last) { $('last').hidden = true; return; }
+    // El panel ocupa siempre el mismo alto (vacío o con carta) para que la cámara no cambie de tamaño
+    // al contar la primera carta: con el celular en un soporte, el marco debe quedar fijo.
+    if (!last) { $('last').classList.add('empty'); return; }
     const set = byK[last.k], cr = row(last.k, last.num);
-    $('last').hidden = false;
+    $('last').classList.remove('empty');
     $('lImg').src = img(last.k, last.num, false); $('lImg').alt = cr ? cr[1] : '';
     $('lName').textContent = names(cr, last.lang);
     $('lMeta').textContent = [set ? set.n : last.k, S.numFmt(set || {}, last.num), cr ? cr[2] : '', S.LANGS[last.lang]?.n, last.ctx.mode === 'buy' ? 'Compra · ' + last.ctx.cond : ''].filter(Boolean).join(' · ');

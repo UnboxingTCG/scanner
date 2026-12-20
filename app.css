@@ -143,3 +143,14 @@ body.buying .guide i{border-color:#ffd400}
 .tandaBtn svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--red);stroke-width:2;stroke-linejoin:round}
 .alts.tanda{z-index:5;display:grid;gap:6px}.alts.tanda[hidden]{display:none}.alts.tanda .field{margin:0}
 .alts.tanda select{width:100%}
+
+/* Panel de la última carta con alto fijo: la cámara no cambia de tamaño al contar cartas */
+.last{position:relative;height:118px;overflow:hidden}
+.last.empty>*:not(.lEmpty){visibility:hidden}
+.lEmpty{display:none;position:absolute;inset:0;margin:0;place-content:center;text-align:center;color:var(--mut);font-size:13.5px;font-weight:600;padding:0 16px}
+.last.empty .lEmpty{display:grid}
+.lRow{flex-wrap:nowrap;overflow:hidden}
+.lRow select{min-width:0;flex:0 1 auto}
+.lFix{white-space:nowrap}
+.lPrice,.lPrice:empty{display:block;min-height:1.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lNote,.lNote:empty{display:block;min-height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

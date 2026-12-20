@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 33;
+  const VERSION = 34;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -417,7 +417,7 @@
           }
           // Número de colección leído (ej. 048/072): separa ediciones con la misma ilustración o parecidas.
           // Vale si se leyó 2 veces, o si coincide con el nombre leído o con alguna de las cartas parecidas.
-          let byNum = false;
+          let byNum = false, numLock = null;
           if (nb) {
             const inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
             const use = inter.length ? inter : [...nb.set];
@@ -427,10 +427,15 @@
             let rn0 = null;
             if (!trusted) { rn0 = R.search(q, '', qa, use); trusted = rn0.score >= 0.35 && rn0.score >= r.score - 0.12 && (use.length === 1 || rn0.score - rn0.second >= 0.10); }
             if (trusted) {
+              // Con un número confiable, ninguna otra regla puede aceptar una carta con otro número
+              // (antes el nombre elegía otra edición: Exeggutor 135/132 en vez de 002/131, Thievul 090/132 en vez de 048/072).
+              numLock = new Set(use);
               if (r.ok && use.includes(r.i)) { r = { ...r, gap: Math.max(r.gap, 0.15), mode: r.mode + '·número' }; byNum = true; }
               else {
                 const rn = rn0 || R.search(q, '', qa, use); rn.gap = rn.score - rn.second;
-                if ((use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04)) {
+                // Nombre y número leídos apuntan a una sola carta: basta con que la imagen no sea otra cosa (≥ 0.10).
+                const both = inter.length === 1 && use.length === 1;
+                if ((both && rn.score >= 0.10) || (use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04)) {
                   const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
                   r = { ...r, i: rn.i, id: rn.id, score: Math.max(rn.score, 0.33), gap: 0.15, ok: true, mode: mode + '·número', alts };
                   byNum = true;
@@ -443,7 +448,8 @@
             if (r.ok && nr.strong && !nr.set.has(r.i)) r.ok = false;
             // Un nombre dudoso solo cuenta si se leyó igual al menos dos veces (evita "Exeggcute" por "Exeggutor").
             if (!r.ok && (nr.strong || nr.count >= 2)) {
-              const list = state.sess.set ? nr.m.idx.filter(i => R.ids[i][0] === state.sess.set) : nr.m.idx;
+              let list = state.sess.set ? nr.m.idx.filter(i => R.ids[i][0] === state.sess.set) : nr.m.idx;
+              if (numLock) list = list.filter(i => numLock.has(i));
               if (list.length) {
                 const rn = R.search(q, '', qa, list); rn.gap = rn.score - rn.second;
                 let pick = null;

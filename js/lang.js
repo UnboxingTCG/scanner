@@ -36,9 +36,13 @@ window.LangOCR = (() => {
     return loading;
   }
   // canvas: mitad inferior de la carta, ~1000 px de ancho, en grises.
+  let dturn = 0;
   async function detect(canvas) {
     const w = await load();
-    const { data } = await w.recognize(canvas);
+    // Alterna grises y umbral adaptativo (este último lee mejor sobre reverse holo).
+    const src = (dturn++ % 2) === 1 ? binCanvas(canvas, 31, 12) : canvas;
+    await w.setParameters({ tessedit_pageseg_mode: '11' });
+    const { data } = await w.recognize(src);
     return { lang: classify(data.text || ''), text: data.text || '' };
   }
   // Umbral adaptativo (media local): separa letras oscuras de fondos con brillo o textura (reverse holo, madera).
@@ -95,7 +99,8 @@ window.LangOCR = (() => {
     const src = (nturn++ % 2) === 0 ? binCanvas(canvas, 31, 12) : canvas;
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     const { data } = await w.recognize(src);
-    return parseNums(data.text || '');
+    // La franja de abajo trae la línea Debilidad/Resistencia/Retirada y el texto de ambientación: sirve para el idioma.
+    const out = parseNums(data.text || ''); out.lang = classify(data.text || ''); return out;
   }
   let turn = 0;
   // Lee el nombre alternando dos versiones de la imagen (contraste simple / umbral adaptativo), porque cada una

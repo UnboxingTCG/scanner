@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 31;
+  const VERSION = 32;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -305,8 +305,28 @@
     LangOCR.readNumber(numCanvas(g)).then(list => {
       const now = Date.now();
       for (const x of list) { const key = numKey(x.n, x.t); if (key && numIdx.has(key) && qRef) { numHist.push({ t: now, key, q: qRef }); break; } }
+      if (list.lang && qRef) { langHist.push({ t: now, lang: list.lang, q: qRef }); langHist = langHist.filter(x => now - x.t < 30000).slice(-12); langReady(); }
       numHist = numHist.filter(x => now - x.t < 30000).slice(-12);
     }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
+  // Idioma leído (del número o de la mitad de abajo) para la carta del marco: el que más veces salió.
+  let langHist = [];
+  function langFor(q) {
+    if (!q) return null;
+    const now = Date.now(), votes = {};
+    for (const h of langHist) if (now - h.t <= 30000 && dotq(q, h.q) >= 0.6) votes[h.lang] = (votes[h.lang] || 0) + 1;
+    const r = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+    return r.length && (r.length === 1 || r[0][1] > r[1][1]) ? r[0][0] : null;
+  }
+  // Si la última carta espera idioma y ya se leyó, se aplica al tiro.
+  function langReady() {
+    if (!last || !last.langPending || !accQ) return;
+    const l = langFor(accQ); if (l) setLang(last, l);
+  }
+  function setLang(item, lang) {
+    const nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
+    item.langPending = false; item.langNote = ''; moveLang(item, nl); state.sess.lastLang = nl; save();
+    if (last === item) renderLast('');
   }
   // Un solo lector de texto: alterna nombre y número; si uno ya se leyó para esta carta, se prioriza el otro.
   function readTextAsync(g) {
@@ -553,7 +573,7 @@
     sel.onchange = () => setVariant(sel.value);
     const ls = $('lLang'); ls.replaceChildren();
     for (const [k, v] of Object.entries(S.LANGS)) ls.add(new Option(v.n, k));
-    ls.value = last.lang; ls.onchange = () => { moveLang(last, ls.value); state.sess.lastLang = ls.value; save(); renderLast(''); };
+    ls.value = last.lang; ls.onchange = () => { last.langPending = false; last.langNote = ''; moveLang(last, ls.value); state.sess.lastLang = ls.value; save(); renderLast(''); };
     const it = bagOf(last.ctx)[keyOf(last.k, last.num, last.v, last.lang, last.ctx)];
     $('lQ').textContent = it ? it.qty : 0;
     $('lNote').textContent = note;
@@ -570,33 +590,35 @@
   let langQ = Promise.resolve();
   // Lee la mitad de abajo de la carta (ataques, debilidad/resistencia/retirada) y decide el idioma por palabras.
   function langCanvas() {
-    const g = cropRect(), c = document.createElement('canvas');
+    const g = nameCrop || cropRect(), c = document.createElement('canvas');
     c.width = 1000; c.height = Math.round(1000 * (g.h * 0.5) / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, g.y + g.h * 0.5, g.w, g.h * 0.5, 0, 0, c.width, c.height);
     return c;
   }
-  // Hasta 3 lecturas (con la carta aún en el marco); vale el idioma que más veces salga.
+  // Idioma: si ya se leyó mientras se reconocía la carta (franja del número), se usa al tiro.
+  // Si no, lee la mitad de abajo hasta 6 veces mientras la carta siga en el marco; basta una lectura clara
+  // (el clasificador ya exige 2 palabras propias del idioma y ventaja sobre el segundo).
   function detectLang(item) {
+    item.langPending = true;
+    const now = langFor(accQ);
+    if (now) { setLang(item, now); return; }
     item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
-    const votes = {};
     const once = async n => {
-      if (last !== item && n > 0) return;
+      if (!item.langPending || (last !== item && n > 0)) return undefined;
+      const known = langFor(accQ); if (known) return known;
       const { lang } = await LangOCR.detect(langCanvas());
-      if (lang) votes[lang] = (votes[lang] || 0) + 1;
-      const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
-      // Hasta 6 lecturas (~4 s) mientras la carta siga en el marco: la primera suele salir movida.
-      if (best && (best[1] >= 2 || (n >= 2 && Object.keys(votes).length === 1))) return best[0];
-      if (n >= 5) return best ? best[0] : null;
-      await new Promise(r => setTimeout(r, 600));
+      if (lang) return lang;
+      const later = langFor(accQ); if (later) return later;
+      if (n >= 5) return null;
+      await new Promise(r => setTimeout(r, 300));
       return once(n + 1);
     };
     langQ = langQ.then(() => once(0)).then(lang => {
-      const nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
-      if (!nl) item.langNote = 'No pude leer el idioma: revísalo.';
-      else { item.langNote = ''; moveLang(item, nl); state.sess.lastLang = nl; save(); }
-      if (last === item) renderLast(item.langNote);
-    }).catch(() => { item.langNote = 'No se pudo leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); });
+      if (lang === undefined || !item.langPending) return;
+      if (!lang) { item.langPending = false; item.langNote = 'No pude leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); }
+      else setLang(item, lang);
+    }).catch(() => { item.langPending = false; item.langNote = 'No se pudo leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); });
   }
 
   // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.

@@ -5,7 +5,7 @@ window.LangOCR = (() => {
   // Palabras que aparecen en casi todas las cartas (barra de debilidad, ataques, textos de reglas).
   // Solo palabras propias de cada idioma (las compartidas, como "ataque" o "energia" en español y portugués, confunden).
   const W = {
-    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano el los del una con mano pokemon',
+    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano el los del una con mano',
     pt: 'fraqueza recuo compre seu sua oponente mao baralho banco pontos descarte ligue procure habilidade estagio evolui treinador apoiador voce cada os do da uma com nao',
     en: 'weakness retreat damage draw card cards your opponent this attack energy hand bench discard attach search ability stage evolves basic trainer supporter stadium the of and to with',
     fr: 'faiblesse retraite degats piochez carte votre adversaire attaque energie main banc defausse talent niveau evolue dresseur objet stade les des du ce',
@@ -67,24 +67,47 @@ window.LangOCR = (() => {
     const mh = Math.max(...words.map(x => x.h));
     return words.filter(x => x.h >= mh * 0.7).map(x => x.t).join(' ');
   }
+  function binCanvas(canvas, bs, C) {
+    const W = canvas.width, H = canvas.height;
+    const x = canvas.getContext('2d', { willReadFrequently: true }), d = x.getImageData(0, 0, W, H), g = new Uint8ClampedArray(W * H);
+    for (let i = 0; i < W * H; i++) g[i] = d.data[i * 4] * 0.299 + d.data[i * 4 + 1] * 0.587 + d.data[i * 4 + 2] * 0.114;
+    const bw = binarize(g, W, H, bs, C);
+    for (let i = 0; i < W * H; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = bw[i]; d.data[i * 4 + 3] = 255; }
+    const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').putImageData(d, 0, 0); return c2;
+  }
+  // Número de colección impreso abajo ("048/072", "SV082/SV122", "TG05/TG30"). Devuelve [{n, t}].
+  // Letras que el lector confunde con dígitos (O→0, l/I→1) se corrigen solo dentro del número.
+  function parseNums(txt) {
+    const out = [], fix = s => s.replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+    const re = /(?:^|[^A-Za-z0-9])([A-Z]{0,3})([\dOolI]{1,3})\s*\/\s*[A-Z]{0,3}([\dOolI]{2,3})(?![\d])/g;
+    for (const m of txt.matchAll(re)) {
+      const n = m[1] + fix(m[2]), t = +fix(m[3]);
+      if (/\d/.test(m[2]) && t >= 10) out.push({ n, t });
+    }
+    // Energías básicas de Escarlata y Púrpura: "SVE EN 002", sin total.
+    for (const m of txt.matchAll(/SVE[^0-9\n]{0,6}([\dOolI]{3})(?![\d])/g)) out.push({ n: fix(m[1]), t: 'SVE' });
+    return out;
+  }
+  let nturn = 0;
+  async function readNumber(canvas) {
+    const w = await load();
+    // Alterna umbral adaptativo (mejor con brillo holo) y grises (mejor con letra blanca sobre fondo oscuro).
+    const src = (nturn++ % 2) === 0 ? binCanvas(canvas, 31, 12) : canvas;
+    await w.setParameters({ tessedit_pageseg_mode: '11' });
+    const { data } = await w.recognize(src);
+    return parseNums(data.text || '');
+  }
   let turn = 0;
   // Lee el nombre alternando dos versiones de la imagen (contraste simple / umbral adaptativo), porque cada una
   // funciona mejor con distintas cartas.
   async function readName(canvas) {
     const w = await load();
     const W = canvas.width, H = canvas.height, alt = (turn++ % 2) === 1;
-    let src = canvas;
-    if (alt) {
-      const x = canvas.getContext('2d', { willReadFrequently: true }), d = x.getImageData(0, 0, W, H), g = new Uint8ClampedArray(W * H);
-      for (let i = 0; i < W * H; i++) g[i] = d.data[i * 4] * 0.299 + d.data[i * 4 + 1] * 0.587 + d.data[i * 4 + 2] * 0.114;
-      const bw = binarize(g, W, H);
-      for (let i = 0; i < W * H; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = bw[i]; d.data[i * 4 + 3] = 255; }
-      const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').putImageData(d, 0, 0); src = c2;
-    }
+    const src = alt ? binCanvas(canvas, 41, 15) : canvas;
     await w.setParameters({ tessedit_pageseg_mode: alt ? '6' : '11' });
     const { data } = await w.recognize(src, {}, { text: true, blocks: true });
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     return pickName(data, W);
   }
-  return { load, detect, readName, classify, binarize, pickName, get ready() { return !!worker; } };
+  return { load, detect, readName, readNumber, parseNums, classify, binarize, pickName, get ready() { return !!worker; } };
 })();

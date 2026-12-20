@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 25;
+  const VERSION = 26;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -262,9 +262,54 @@
       if (!CardNames.ready) CardNames.build(CARDS, R.ids);
       const ex = new Set(); R.ids.forEach((id, i) => { const r = row(id[0], id[1]); if (r && /LEGEND/.test(r[2] || '')) ex.add(i); });
       R.setExclude(ex);
+      // Número de colección + total impreso de la edición ("48/72") → cartas.
+      numIdx = new Map();
+      R.ids.forEach((id, i) => { const set = byK[id[0]], key = id[0] === 'sve' ? numKey(id[1], 'SVE') : set && set.t ? numKey(id[1], set.t) : null; if (key) { const a = numIdx.get(key) || []; a.push(i); numIdx.set(key, a); } });
     } catch (e) { console.error(e); }
   }
-  let lastNr = null, nameRead = null, ocrBusy = false, nameHist = [], nameCrop = null, lastQ = null;
+  let numIdx = new Map();
+  function numKey(n, t) {
+    const m = String(n).toUpperCase().match(/^([A-Z]*)0*(\d+)([A-Z]?)$/); if (!m) return null;
+    const pre = m[1] === 'O' ? '' : m[1];
+    return pre + m[2] + m[3] + '/' + (t === 'SVE' ? t : +t);
+  }
+  let lastNr = null, lastNb = null, nameRead = null, ocrBusy = false, nameHist = [], numHist = [], nameCrop = null, lastQ = null, ocrTurn = 0, tickMs = 0, accQ = null;
+  // Franja de abajo de la carta, donde va el número de colección (y la sigla de la edición).
+  function numCanvas(g) {
+    const vh = video.videoHeight, y0 = g.y + g.h * 0.86, h = Math.min(g.h * 0.16, vh - y0);
+    const c = document.createElement('canvas');
+    c.width = 1600; c.height = Math.max(20, Math.round(1600 * h / g.w));
+    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
+    x.drawImage(video, g.x, y0, g.w, Math.max(1, h), 0, 0, c.width, c.height);
+    return c;
+  }
+  const dotq = (a, b) => { let d = 0; for (let k = 0; k < a.length; k++) d += a[k] * b[k]; return d; };
+  // Lecturas del número que corresponden a la carta del marco; solo cuentan las que existen en el catálogo.
+  function numFor(q) {
+    const by = new Map();
+    for (const h of numHist) { if (dotq(q, h.q) < 0.6) continue; const a = by.get(h.key) || []; a.push(h); by.set(h.key, a); }
+    let best = null;
+    for (const a of by.values()) if (!best || a.length > best.length || (a.length === best.length && a[a.length - 1].t > best[best.length - 1].t)) best = a;
+    if (!best) return null;
+    return { key: best[0].key, set: new Set(numIdx.get(best[0].key)), count: best.length };
+  }
+  function readNumAsync(g) {
+    ocrBusy = true;
+    const qRef = lastQ;
+    LangOCR.readNumber(numCanvas(g)).then(list => {
+      const now = Date.now();
+      for (const x of list) { const key = numKey(x.n, x.t); if (key && numIdx.has(key) && qRef) { numHist.push({ t: now, key, q: qRef }); break; } }
+      numHist = numHist.filter(x => now - x.t < 30000).slice(-12);
+    }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
+  // Un solo lector de texto: alterna nombre y número; si uno ya se leyó para esta carta, se prioriza el otro.
+  function readTextAsync(g) {
+    if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
+    const hasName = lastQ && nameFor(lastQ), hasNum = lastQ && numFor(lastQ);
+    let num = (ocrTurn++ % 2) === 1;
+    if (hasName && !hasNum) num = true; else if (hasNum && !hasName) num = false;
+    if (num) readNumAsync(g); else readNameAsync(g);
+  }
   function nameCanvas(g) {
     const c = document.createElement('canvas'), y0 = g.y - g.h * 0.03, h = g.h * 0.30;
     c.width = 900; c.height = Math.round(900 * h / g.w);
@@ -308,16 +353,17 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; nameRead = null; nameCrop = null; lastNr = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; nameRead = null; nameCrop = null; lastNr = null; lastNb = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       // El nombre se lee en la escala donde mejor calzó la carta (la carta puede quedar más chica o baja que el marco).
-      readNameAsync(nameCrop || g);
+      readTextAsync(nameCrop || g);
+      const t0 = performance.now();
       let bestSc = null;
-      let nr = null;
+      let nr = null, nb = null;
       for (const sc of SCALES) {
         const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
         ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
         const q = await R.embed(cv);
-        if (sc === SCALES[0]) { lastQ = q; nr = nameFor(q); }
+        if (sc === SCALES[0]) { lastQ = q; nr = nameFor(q); nb = numFor(q); }
         let qa = null;
         if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
         const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all']];
@@ -331,8 +377,27 @@
             const a = r.artTop, alts = [{ i: a.i, id: a.id, score: a.score }, ...(r.alts || []).filter(x => x.i !== a.i)].slice(0, 5);
             r = { ...r, i: a.i, id: a.id, gap: a.score - a.second, ok: true, mode: mode + '·ilustración', alts };
           }
+          // Número de colección leído (ej. 048/072): separa ediciones con la misma ilustración o parecidas.
+          // Vale si se leyó 2 veces, o si coincide con el nombre leído o con alguna de las cartas parecidas.
+          let byNum = false;
+          if (nb) {
+            const inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
+            const use = inter.length ? inter : [...nb.set];
+            const trusted = nb.count >= 2 || inter.length > 0 || nb.set.has(r.i) || (r.alts || []).some(a => nb.set.has(a.i));
+            if (trusted) {
+              if (r.ok && use.includes(r.i)) { r = { ...r, gap: Math.max(r.gap, 0.15), mode: r.mode + '·número' }; byNum = true; }
+              else {
+                const rn = R.search(q, '', qa, use); rn.gap = rn.score - rn.second;
+                if ((use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04)) {
+                  const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
+                  r = { ...r, i: rn.i, id: rn.id, score: Math.max(rn.score, 0.33), gap: 0.15, ok: true, mode: mode + '·número', alts };
+                  byNum = true;
+                } else if (r.ok && !use.includes(r.i)) r.ok = false;
+              }
+            }
+          }
           // Nombre leído en la carta: si es claro y la imagen apunta a otra carta, manda el nombre.
-          if (nr) {
+          if (nr && !byNum) {
             if (r.ok && nr.strong && !nr.set.has(r.i)) r.ok = false;
             // Un nombre dudoso solo cuenta si se leyó igual al menos dos veces (evita "Exeggcute" por "Exeggutor").
             if (!r.ok && (nr.strong || nr.count >= 2)) {
@@ -353,15 +418,18 @@
           if (r.ok && (!best || r.score > best.score)) best = r;
           if (!top || r.score > top.score) top = r;
         }
+        // Carta clara solo por la imagen: no hace falta probar recortes más chicos (cada uno cuesta 2 lecturas del modelo).
+        if (best && best.mode === (state.sess.set ? 'set' : 'all') && best.gap >= 0.10) break;
       }
-      lastNr = nr;
+      lastNr = nr; lastNb = nb;
+      tickMs = performance.now() - t0;
       if (bestSc) nameCrop = { x: bestSc.x, y: bestSc.y, w: bestSc.w, h: bestSc.h };
       live = remap(best || top); handle(live);
     } catch (e) { console.error(e); }
     busy = false;
   }
   function handle(r) {
-    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${lastNr ? '  [' + lastNr.m.name + ' ×' + lastNr.count + ']' : ''}`; }
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${lastNr ? '  [' + lastNr.m.name + ' ×' + lastNr.count + ']' : ''}${lastNb ? '  [#' + lastNb.key + ' ×' + lastNb.count + ']' : ''}  ${(tickMs / 1000).toFixed(1)}s ${window.tf ? tf.getBackend() : ''}`; }
     else $('score').hidden = true;
     const t = TH();
     guide.classList.toggle('seen', r.score > t.seen);
@@ -369,7 +437,12 @@
       cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
       const need = r.gap >= t.fast ? 2 : 3;
       if (cand.n >= need) {
-        if (r.i !== lastAccepted) { accept(r); lastAccepted = r.i; emptySeen = false; hideSugg(); }
+        // La carta recién contada resultó ser otra edición según el número impreso: se corrige sola.
+        if (r.i !== lastAccepted && /número/.test(r.mode) && last && last.i === lastAccepted && accQ && lastQ && dotq(accQ, lastQ) >= 0.6 && !emptySeen) {
+          add(last.k, last.num, last.v, last.lang, -1, last.ctx); confus.set(last.i, r.i); last = null;
+          accept(r); lastAccepted = r.i; hideSugg(); renderLast('Corregida por el número impreso.');
+        }
+        else if (r.i !== lastAccepted) { accept(r); lastAccepted = r.i; emptySeen = false; hideSugg(); }
         // La misma carta otra vez después de sacarla del marco: puede ser otra copia o la misma; se pregunta.
         else if (emptySeen) { emptySeen = false; showSugg(r, true); }
       }
@@ -416,6 +489,7 @@
     const ambiguous = vs.prim.length > 1;
     let v = ambiguous && state.sess.rev && vs.all.includes('reverse') ? 'reverse' : vs.base;
     const c = curCtx();
+    accQ = lastQ;
     add(k, num, v, lang, 1, c);
     last = { k, num, v, lang, vs, ambiguous, ctx: c, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
     closeAlts();

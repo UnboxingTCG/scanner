@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 26;
+  const VERSION = 27;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -118,6 +118,9 @@
   const video = $('video'), guide = $('guide'), cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
   cv.width = 224; cv.height = 224;
   const cva = document.createElement('canvas'); cva.width = 224; cva.height = 224; const ctxa = cva.getContext('2d', { willReadFrequently: true });
+  // Un lienzo por recorte (carta completa e ilustración en cada escala) para pasarlos juntos por el modelo.
+  const mkc = () => { const c = document.createElement('canvas'); c.width = 224; c.height = 224; return c; };
+  const cvF = [mkc(), mkc(), mkc()], cvA = [mkc(), mkc(), mkc()];
   let running = false, busy = false, timer = null, audio = null;
   let cand = { i: -1, n: 0 }, armed = true, lastAccepted = -1, low = 0, live = null;
 
@@ -361,13 +364,18 @@
       const t0 = performance.now();
       let bestSc = null;
       let nr = null, nb = null;
-      for (const sc of SCALES) {
-        const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
-        ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
-        const q = await R.embed(cv);
-        if (sc === SCALES[0]) { lastQ = q; nr = nameFor(q); nb = numFor(q); }
-        let qa = null;
-        if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
+      // Todos los recortes en una sola pasada del modelo.
+      const boxes = SCALES.map(sc => ({ x: g.x + g.w * (1 - sc) / 2, y: g.y + g.h * (1 - sc) / 2, w: g.w * sc, h: g.h * sc }));
+      const cvs = [], arts = [];
+      boxes.forEach((b, j) => {
+        cvF[j].getContext('2d').drawImage(video, b.x, b.y, b.w, b.h, 0, 0, 224, 224); cvs.push(cvF[j]); arts.push(false);
+        if (R.hasArt) { const A = R.ART; cvA[j].getContext('2d').drawImage(video, b.x + b.w * A.x, b.y + b.h * A.y, b.w * A.w, b.h * A.h, 0, 0, 224, 224); cvs.push(cvA[j]); arts.push(true); }
+      });
+      const embs = await R.embedMany(cvs, arts), per = R.hasArt ? 2 : 1;
+      for (let j = 0; j < SCALES.length; j++) {
+        const sc = SCALES[j], cx0 = boxes[j].x, cy0 = boxes[j].y, cw = boxes[j].w, ch = boxes[j].h;
+        const q = embs[j * per], qa = R.hasArt ? embs[j * per + 1] : null;
+        if (j === 0) { lastQ = q; nr = nameFor(q); nb = numFor(q); }
         const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all']];
         if (!bestSc || tries[0][0].score > bestSc.s) bestSc = { s: tries[0][0].score, x: cx0, y: cy0, w: cw, h: ch };
         for (let [r, mode] of tries) {
@@ -385,11 +393,15 @@
           if (nb) {
             const inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
             const use = inter.length ? inter : [...nb.set];
-            const trusted = nb.count >= 2 || inter.length > 0 || nb.set.has(r.i) || (r.alts || []).some(a => nb.set.has(a.i));
+            let trusted = nb.count >= 2 || inter.length > 0 || nb.set.has(r.i) || (r.alts || []).some(a => nb.set.has(a.i));
+            // Una sola lectura también vale si, entre las cartas con ese número, una se parece bastante a la imagen
+            // (≥ 0.35 y a menos de 0.12 de la más parecida de todo el catálogo) y le saca ventaja a las otras.
+            let rn0 = null;
+            if (!trusted) { rn0 = R.search(q, '', qa, use); trusted = rn0.score >= 0.35 && rn0.score >= r.score - 0.12 && (use.length === 1 || rn0.score - rn0.second >= 0.10); }
             if (trusted) {
               if (r.ok && use.includes(r.i)) { r = { ...r, gap: Math.max(r.gap, 0.15), mode: r.mode + '·número' }; byNum = true; }
               else {
-                const rn = R.search(q, '', qa, use); rn.gap = rn.score - rn.second;
+                const rn = rn0 || R.search(q, '', qa, use); rn.gap = rn.score - rn.second;
                 if ((use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04)) {
                   const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
                   r = { ...r, i: rn.i, id: rn.id, score: Math.max(rn.score, 0.33), gap: 0.15, ok: true, mode: mode + '·número', alts };

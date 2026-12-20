@@ -35,9 +35,18 @@ window.Recog = (() => {
   }
 
   async function embed(canvas, art) {
-    const P = art ? st.art : st;
     const t = tf.tidy(() => st.model.infer(tf.browser.fromPixels(canvas), true).flatten());
     const e = await t.data(); t.dispose();
+    return project(e, art ? st.art : st);
+  }
+  // Varias imágenes en una sola pasada del modelo (en el celular, 6 pasadas sueltas tardaban ~2 s;
+  // juntas se ahorra la preparación y la lectura de la GPU de cada una). arts[i]: true si es ilustración.
+  async function embedMany(canvases, arts) {
+    const t = tf.tidy(() => { const b = st.model.infer(tf.stack(canvases.map(c => tf.browser.fromPixels(c))), true); return b.reshape([canvases.length, -1]); });
+    const all = await t.data(), d = t.shape[1]; t.dispose();
+    return canvases.map((c, i) => project(all.subarray(i * d, (i + 1) * d), arts[i] ? st.art : st));
+  }
+  function project(e, P) {
     let n = 0; for (let i = 0; i < e.length; i++) n += e[i] * e[i];
     n = Math.sqrt(n) || 1;
     const q = new Float32Array(P.dim);
@@ -84,5 +93,5 @@ window.Recog = (() => {
       artTop: ia >= 0 ? { i: ia, id: st.ids[ia], score: ba1 / 127, second: ba2 / 127 } : null };
   }
 
-  return { load, embed, search, ART, setExclude(set) { excl = set; }, get ids() { return st.ids; }, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };
+  return { load, embed, embedMany, search, ART, setExclude(set) { excl = set; }, get ids() { return st.ids; }, get ready() { return st.ready; }, get size() { return st.N; }, get hasArt() { return !!st.art; } };
 })();

@@ -104,7 +104,7 @@ window.LangOCR = (() => {
     const w = await load();
     const W = canvas.width, H = canvas.height, alt = (turn++ % 2) === 1;
     const src = alt ? binCanvas(canvas, 41, 15) : canvas;
-    await w.setParameters({ tessedit_pageseg_mode: alt ? '6' : '11' });
+    await w.setParameters({ tessedit_pageseg_mode: '6' });
     const { data } = await w.recognize(src, {}, { text: true, blocks: true });
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     return pickName(data, W);

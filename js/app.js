@@ -316,7 +316,7 @@
     if (num) readNumAsync(g); else readNameAsync(g);
   }
   function nameCanvas(g) {
-    const c = document.createElement('canvas'), y0 = g.y - g.h * 0.03, h = g.h * 0.30;
+    const c = document.createElement('canvas'), y0 = g.y, h = g.h * 0.13; // solo la línea del nombre (probado en 4 videos: el doble de lecturas buenas)
     c.width = 900; c.height = Math.round(900 * h / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, y0, g.w, h, 0, 0, c.width, c.height);

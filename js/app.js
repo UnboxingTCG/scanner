@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 32;
+  const VERSION = 33;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -331,6 +331,8 @@
   // Un solo lector de texto: alterna nombre y número; si uno ya se leyó para esta carta, se prioriza el otro.
   function readTextAsync(g) {
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
+    // Recién contada una carta y esperando su idioma: el lector queda libre para el idioma (hasta 8 s).
+    if (last && last.langPending && Date.now() - (last.t || 0) < 8000) return;
     const hasName = lastQ && nameFor(lastQ), hasNum = lastQ && numFor(lastQ);
     let num = (ocrTurn++ % 2) === 1;
     // Si uno ya se leyó 2 veces para esta carta, se prioriza el otro; con 1 lectura se sigue alternando.
@@ -346,6 +348,8 @@
   }
   function readNameAsync(g) {
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
+    // Recién contada una carta y esperando su idioma: el lector queda libre para el idioma (hasta 8 s).
+    if (last && last.langPending && Date.now() - (last.t || 0) < 8000) return;
     ocrBusy = true;
     const qRef = lastQ; // la imagen del momento en que se leyó: la lectura vale mientras la carta siga en el marco
     LangOCR.readName(nameCanvas(g)).then(txt => {
@@ -531,7 +535,7 @@
     // Lo leído ya se usó: la carta siguiente parte de cero (antes el nombre de una carta "pegaba" en la siguiente).
     nameHist = []; numHist = [];
     add(k, num, v, lang, 1, c);
-    last = { k, num, v, lang, vs, ambiguous, ctx: c, i: r.i, alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
+    last = { k, num, v, lang, vs, ambiguous, ctx: c, i: r.i, t: Date.now(), alts: (r.alts || []).filter(a => a.i !== r.i).slice(0, 4) };
     closeAlts();
     beep();
     guide.classList.add('hit'); setTimeout(() => guide.classList.remove('hit'), 600);

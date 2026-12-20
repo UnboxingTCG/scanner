@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 24;
+  const VERSION = 25;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -264,10 +264,10 @@
       R.setExclude(ex);
     } catch (e) { console.error(e); }
   }
-  let nameRead = null, ocrBusy = false, nameHist = [], nameCrop = null;
+  let lastNr = null, nameRead = null, ocrBusy = false, nameHist = [], nameCrop = null, lastQ = null;
   function nameCanvas(g) {
     const c = document.createElement('canvas'), y0 = g.y - g.h * 0.03, h = g.h * 0.30;
-    c.width = 1200; c.height = Math.round(1200 * h / g.w);
+    c.width = 900; c.height = Math.round(900 * h / g.w);
     const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)';
     x.drawImage(video, g.x, y0, g.w, h, 0, 0, c.width, c.height);
     return c;
@@ -275,13 +275,30 @@
   function readNameAsync(g) {
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
     ocrBusy = true;
+    const qRef = lastQ; // la imagen del momento en que se leyó: la lectura vale mientras la carta siga en el marco
     LangOCR.readName(nameCanvas(g)).then(txt => {
-      const m = CardNames.match(txt);
-      const now = Date.now();
-      if (m) nameHist.push({ t: now, n: m.name });
-      nameHist = nameHist.filter(x => now - x.t < 2500);
-      nameRead = { t: now, txt, m, count: m ? nameHist.filter(x => x.n === m.name).length : 0, set: m ? new Set(m.idx) : null, strong: !!m && ((m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10)) };
+      const m = CardNames.match(txt), now = Date.now();
+      nameRead = { t: now, txt, m };
+      if (m && qRef) {
+        nameHist.push({ t: now, m, q: qRef, strong: (m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10) });
+        nameHist = nameHist.filter(x => now - x.t < 30000).slice(-12);
+      }
     }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
+  // Lecturas del nombre que corresponden a la carta que está ahora en el marco (imagen parecida, coseno ≥ 0,6):
+  // la lectura tarda 1–3 s en el celular, así que no basta con la última. Gana el nombre más leído.
+  function nameFor(q) {
+    const by = new Map();
+    for (const h of nameHist) {
+      let d = 0; for (let k = 0; k < q.length; k++) d += q[k] * h.q[k];
+      if (d < 0.6) continue;
+      const a = by.get(h.m.name) || []; a.push(h); by.set(h.m.name, a);
+    }
+    let best = null;
+    for (const a of by.values()) if (!best || a.length > best.length || (a.length === best.length && a[a.length - 1].t > best[best.length - 1].t)) best = a;
+    if (!best) return null;
+    const h = best[best.length - 1];
+    return { m: h.m, set: new Set(h.m.idx), count: best.length, strong: best.some(x => x.strong) };
   }
   async function tick() {
     timer = setTimeout(tick, 300);
@@ -291,15 +308,16 @@
       const g = cropRect(); let best = null, top = null;
       // Marco vacío: sin bordes ni texto (mesa lisa o fondo desenfocado). No se compara con el índice,
       // porque una superficie gris se parece a algunas cartas doradas/plateadas.
-      if (frameDetail(g) < 3) { live = null; nameRead = null; nameHist = []; nameCrop = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
+      if (frameDetail(g) < 3) { live = null; nameRead = null; nameCrop = null; lastNr = null; handle({ i: -1, score: 0, second: 0, gap: 0, ok: false, mode: 'vacío', id: null }); busy = false; return; }
       // El nombre se lee en la escala donde mejor calzó la carta (la carta puede quedar más chica o baja que el marco).
       readNameAsync(nameCrop || g);
       let bestSc = null;
-      const nr = nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? nameRead : null;
+      let nr = null;
       for (const sc of SCALES) {
         const cx0 = g.x + g.w * (1 - sc) / 2, cy0 = g.y + g.h * (1 - sc) / 2, cw = g.w * sc, ch = g.h * sc;
         ctx.drawImage(video, cx0, cy0, cw, ch, 0, 0, 224, 224);
         const q = await R.embed(cv);
+        if (sc === SCALES[0]) { lastQ = q; nr = nameFor(q); }
         let qa = null;
         if (R.hasArt) { const A = R.ART; ctxa.drawImage(video, cx0 + cw * A.x, cy0 + ch * A.y, cw * A.w, ch * A.h, 0, 0, 224, 224); qa = await R.embed(cva, true); }
         const tries = state.sess.set ? [[R.search(q, state.sess.set, qa), 'set']] : [[R.search(q, '', qa), 'all']];
@@ -322,9 +340,9 @@
               if (list.length) {
                 const rn = R.search(q, '', qa, list); rn.gap = rn.score - rn.second;
                 let pick = null;
-                if (rn.score >= 0.33 && (rn.gap >= 0.03 || list.length === 1)) pick = { i: rn.i, id: rn.id, gap: rn.gap, m: '·nombre' };
+                if (rn.score >= 0.33 && (rn.gap >= 0.07 || list.length === 1)) pick = { i: rn.i, id: rn.id, gap: rn.gap, m: '·nombre' };
                 // Entre las cartas con ese nombre, la ilustración decide cuando el resto de la carta engaña (reverse Poké Ball).
-                else if (rn.artTop && rn.artTop.score >= 0.50 && rn.artTop.score - rn.artTop.second >= 0.06) pick = { i: rn.artTop.i, id: rn.artTop.id, gap: rn.artTop.score - rn.artTop.second, m: '·nombre·ilustración' };
+                else if (rn.artTop && rn.artTop.score >= 0.50 && rn.artTop.score - rn.artTop.second >= 0.08) pick = { i: rn.artTop.i, id: rn.artTop.id, gap: rn.artTop.score - rn.artTop.second, m: '·nombre·ilustración' };
                 if (pick) {
                   const alts = [{ i: pick.i, id: pick.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== pick.i)].slice(0, 5);
                   r = { ...r, i: pick.i, id: pick.id, score: Math.max(rn.score, 0.33), gap: Math.max(pick.gap, 0.1), ok: true, mode: mode + pick.m, alts };
@@ -336,13 +354,14 @@
           if (!top || r.score > top.score) top = r;
         }
       }
+      lastNr = nr;
       if (bestSc) nameCrop = { x: bestSc.x, y: bestSc.y, w: bestSc.w, h: bestSc.h };
       live = remap(best || top); handle(live);
     } catch (e) { console.error(e); }
     busy = false;
   }
   function handle(r) {
-    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${nameRead && nameRead.m && Date.now() - nameRead.t < 1500 ? '  [' + nameRead.m.name + ']' : ''}`; }
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${lastNr ? '  [' + lastNr.m.name + ' ×' + lastNr.count + ']' : ''}`; }
     else $('score').hidden = true;
     const t = TH();
     guide.classList.toggle('seen', r.score > t.seen);

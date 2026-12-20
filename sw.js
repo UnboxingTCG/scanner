@@ -1,10 +1,10 @@
 /* Cache para que la app abra rápido y funcione con mala señal. El índice y el modelo se
    guardan la primera vez; la app y los datos se piden primero a la red para tomar las
    actualizaciones. */
-const V = 'utcg-v24';
+const V = 'utcg-v25';
 // Modelo, lector de texto, fuentes e imágenes: en un caché aparte que no se borra al actualizar la app.
 const ASSETS = 'utcg-assets';
-const SHELL = ['./', 'index.html', 'app.css?v=24', 'js/app.js?v=24', 'js/recog.js?v=24', 'js/ebay.js?v=24', 'js/lang.js?v=24', 'js/names.js?v=24', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo.png'];
+const SHELL = ['./', 'index.html', 'app.css?v=25', 'js/app.js?v=25', 'js/recog.js?v=25', 'js/ebay.js?v=25', 'js/lang.js?v=25', 'js/names.js?v=25', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== ASSETS).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

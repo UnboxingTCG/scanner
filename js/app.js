@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 22;
+  const VERSION = 23;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -232,7 +232,7 @@
   // Umbrales medidos con videos reales. Con la huella de la ilustración el puntaje es el promedio
   // de carta completa e ilustración (más bajo en valor, pero separa mucho mejor cartas parecidas).
   const TH = () => R.hasArt
-    ? { set: [0.33, 0.08], all: [0.40, 0.08], last: [0.38, 0.10], hiGap: 0.05, fast: 0.15, empty: 0.30, seen: 0.38, sugg: 0.35 }
+    ? { set: [0.33, 0.08], all: [0.40, 0.08], last: [0.38, 0.10], hiGap: 0.06, fast: 0.15, empty: 0.30, seen: 0.38, sugg: 0.35 }
     : { set: [0.60, 0.10], all: [0.65, 0.05], last: [0.62, 0.12], hiGap: 0.02, fast: 0.15, empty: 0.45, seen: 0.55, sugg: 0.50 };
   function judge(r, mode) {
     const gap = r.score - r.second, t = TH();
@@ -466,9 +466,10 @@
       const { lang } = await LangOCR.detect(langCanvas());
       if (lang) votes[lang] = (votes[lang] || 0) + 1;
       const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
-      if (best && (best[1] >= 2 || n >= 2 || (n >= 1 && Object.keys(votes).length === 1))) return best[0];
-      if (n >= 2) return best ? best[0] : null;
-      await new Promise(r => setTimeout(r, 300));
+      // Hasta 6 lecturas (~4 s) mientras la carta siga en el marco: la primera suele salir movida.
+      if (best && (best[1] >= 2 || (n >= 2 && Object.keys(votes).length === 1))) return best[0];
+      if (n >= 5) return best ? best[0] : null;
+      await new Promise(r => setTimeout(r, 600));
       return once(n + 1);
     };
     langQ = langQ.then(() => once(0)).then(lang => {

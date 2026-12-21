@@ -5,18 +5,26 @@ window.LangOCR = (() => {
   // Palabras que aparecen en casi todas las cartas (barra de debilidad, ataques, textos de reglas).
   // Solo palabras propias de cada idioma (las compartidas, como "ataque" o "energia" en español y portugués, confunden).
   const W = {
-    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano los las del una con mano retirada',
-    pt: 'fraqueza recuo compre seu sua oponente mao baralho banco pontos descarte ligue procure habilidade estagio evolui treinador apoiador voce cada os do da uma com nao',
+    es: 'debilidad retirada roba tu rival baraja banca descartes contrincante adjunta une busca habilidad evoluciona entrenador partidario objeto puntos dano los las del una con mano fase basico',
+    pt: 'fraqueza recuo compre seu sua oponente mao baralho banco pontos descarte ligue procure habilidade estagio evolui treinador apoiador voce cada os do da uma com nao basico',
     en: 'weakness retreat damage draw card cards your opponent this attack energy hand bench discard attach search ability stage evolves basic trainer supporter stadium the of and to with',
     fr: 'faiblesse retraite degats piochez carte votre adversaire attaque energie main banc defausse talent niveau evolue dresseur objet stade les des du ce',
     de: 'schwache resistenz ruckzug schadenspunkte ziehe karte karten deine dein gegner angriff bank ablagestapel fahigkeit entwickelt unterstutzer stadion und der die',
     it: 'debolezza resistenza ritirata danni pesca tuo avversario attacco mazzo panchina punti scarti abilita evoluzione allenatore aiuto strumento stadio il della'
   };
   const SETS = Object.fromEntries(Object.entries(W).map(([k, v]) => [k, new Set(v.split(' '))]));
-  function classify(text) {
+  // Puntos por idioma: palabras propias + el código de idioma impreso junto a la sigla de la edición
+  // en las cartas desde Escarlata y Púrpura ("PRE ES 002/131", "BLK EN 004/086"), que vale 3.
+  function scores(text) {
     const words = strip(text).match(/[a-z]{3,}/g) || []; // las de 2 letras (il, os, da…) salen mucho de basura del lector
     const sc = {};
     for (const k in SETS) { sc[k] = 0; for (const w of words) if (SETS[k].has(w)) sc[k]++; }
+    const m = text.match(/\b[A-Z]{3}\s?(EN|ES|PT|FR|DE|IT)\s?[0-9O(]/);
+    if (m) sc[m[1].toLowerCase()] += 3;
+    return sc;
+  }
+  function classify(text) {
+    const sc = scores(text);
     const r = Object.entries(sc).sort((a, b) => b[1] - a[1]);
     // Español y portugués comparten palabras ("resistencia", "dano"…): se exige ventaja sobre el segundo.
     return r[0][1] >= 2 && r[0][1] - r[1][1] >= 1 ? r[0][0] : null;
@@ -43,7 +51,7 @@ window.LangOCR = (() => {
     const src = (dturn++ % 2) === 1 ? binCanvas(canvas, 31, 12) : canvas;
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     const { data } = await w.recognize(src);
-    return { lang: classify(data.text || ''), text: data.text || '' };
+    return { lang: classify(data.text || ''), sc: scores(data.text || ''), text: data.text || '' };
   }
   // Umbral adaptativo (media local): separa letras oscuras de fondos con brillo o textura (reverse holo, madera).
   function binarize(gray, w, h, bs = 41, C = 15) {
@@ -100,7 +108,7 @@ window.LangOCR = (() => {
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     const { data } = await w.recognize(src);
     // La franja de abajo trae la línea Debilidad/Resistencia/Retirada y el texto de ambientación: sirve para el idioma.
-    const out = parseNums(data.text || ''); out.lang = classify(data.text || ''); out.text = data.text || ''; return out;
+    const out = parseNums(data.text || ''); out.lang = classify(data.text || ''); out.sc = scores(data.text || ''); out.text = data.text || ''; return out;
   }
   let turn = 0;
   // Lee el nombre alternando dos versiones de la imagen (contraste simple / umbral adaptativo), porque cada una
@@ -112,7 +120,10 @@ window.LangOCR = (() => {
     await w.setParameters({ tessedit_pageseg_mode: '6' });
     const { data } = await w.recognize(src, {}, { text: true, blocks: true });
     await w.setParameters({ tessedit_pageseg_mode: '11' });
+    // La franja del nombre trae "Fase 1 / Básico / Stage 1" y "Evoluciona de…": también vota idioma.
+    nameSc = scores(data.text || '');
     return pickName(data, W);
   }
-  return { load, detect, readName, readNumber, parseNums, classify, binarize, pickName, get ready() { return !!worker; } };
+  let nameSc = null;
+  return { load, detect, readName, readNumber, parseNums, classify, scores, get nameSc() { return nameSc; }, binarize, pickName, get ready() { return !!worker; } };
 })();

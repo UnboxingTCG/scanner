@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 35;
+  const VERSION = 36;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -308,7 +308,7 @@
       const now = Date.now(); ocrTime(t0);
       if (qRef && list.text) { numText.push({ t: now, q: qRef, txt: list.text.replace(/[Oo]/g, '0') }); numText = numText.filter(x => now - x.t < 30000).slice(-12); }
       for (const x of list) { const key = numKey(x.n, x.t); if (key && numIdx.has(key) && qRef) { numHist.push({ t: now, key, q: qRef }); break; } }
-      if (list.lang && qRef) { langHist.push({ t: now, lang: list.lang, q: qRef }); langHist = langHist.filter(x => now - x.t < 30000).slice(-12); langReady(); }
+      if (list.sc && qRef) pushLang(list.sc, qRef, now);
       numHist = numHist.filter(x => now - x.t < 30000).slice(-12);
     }).catch(() => {}).finally(() => { ocrBusy = false; });
   }
@@ -333,12 +333,20 @@
   }
   // Idioma leído (del número o de la mitad de abajo) para la carta del marco: el que más veces salió.
   let langHist = [];
+  // Se suman las palabras de todas las lecturas de esta carta (franja del nombre, del número y mitad de abajo):
+  // antes cada lectura tenía que juntar 2 palabras sola y en español casi nunca pasaba.
+  function pushLang(sc, q, now) {
+    if (!Object.values(sc).some(v => v > 0)) return;
+    langHist.push({ t: now, sc, q }); langHist = langHist.filter(x => now - x.t < 30000).slice(-16); langReady();
+  }
   function langFor(q) {
     if (!q) return null;
-    const now = Date.now(), votes = {};
-    for (const h of langHist) if (now - h.t <= 30000 && dotq(q, h.q) >= 0.6) votes[h.lang] = (votes[h.lang] || 0) + 1;
-    const r = Object.entries(votes).sort((a, b) => b[1] - a[1]);
-    return r.length && (r.length === 1 || r[0][1] > r[1][1]) ? r[0][0] : null;
+    const now = Date.now(), tot = {};
+    for (const h of langHist) if (now - h.t <= 30000 && dotq(q, h.q) >= 0.6) for (const k in h.sc) tot[k] = (tot[k] || 0) + h.sc[k];
+    const r = Object.entries(tot).sort((a, b) => b[1] - a[1]);
+    if (!r.length) return null;
+    const second = r[1] ? r[1][1] : 0;
+    return r[0][1] >= 2 && r[0][1] - second >= 1 && r[0][1] >= 1.5 * second ? r[0][0] : null;
   }
   // Si la última carta espera idioma y ya se leyó, se aplica al tiro.
   function langReady() {
@@ -354,9 +362,9 @@
   function readLangAsync() {
     ocrBusy = true;
     const qRef = lastQ, t0 = performance.now();
-    LangOCR.detect(langCanvas()).then(({ lang }) => {
+    LangOCR.detect(langCanvas()).then(({ sc }) => {
       const now = Date.now(); ocrTime(t0);
-      if (lang && qRef) { langHist.push({ t: now, lang, q: qRef }); langHist = langHist.filter(x => now - x.t < 30000).slice(-12); langReady(); }
+      if (sc && qRef) pushLang(sc, qRef, now);
     }).catch(() => {}).finally(() => { ocrBusy = false; });
   }
   function readTextAsync(g) {
@@ -385,6 +393,7 @@
     const t0 = performance.now();
     LangOCR.readName(nameCanvas(g)).then(txt => {
       const m = CardNames.match(txt), now = Date.now(); ocrTime(t0);
+      if (qRef && LangOCR.nameSc) pushLang(LangOCR.nameSc, qRef, now);
       nameRead = { t: now, txt, m };
       if (m && qRef) {
         nameHist.push({ t: now, m, q: qRef, strong: (m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10) });
@@ -454,13 +463,24 @@
             const v = numVerify(q, cands); if (v) { nb = v; if (j === 0) vb = v; }
           }
           if (nb) {
-            const inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
-            const use = inter.length ? inter : [...nb.set];
+            let inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
+            let use = inter.length ? inter : [...nb.set];
+            // El mismo número existe en varias ediciones (004/086: Pansage de Black Bolt y Carnivine de Chaos Rising):
+            // se busca la sigla impresa (BLK, CRI…) en lo leído; si no aparece, la carta elegida tiene que estar
+            // entre las parecidas por imagen o ser la del nombre leído.
+            const setsIn = new Set(use.map(i => R.ids[i][0]));
+            let multi = setsIn.size > 1;
+            if (multi) {
+              const txt = numText.filter(h => dotq(q, h.q) >= 0.6).map(h => h.txt).join(' ');
+              const hit = [...setsIn].filter(k => byK[k] && byK[k].c && new RegExp('\\b' + byK[k].c.replace(/O/g, '[O0]') + '\\b').test(txt));
+              if (hit.length === 1) { use = use.filter(i => R.ids[i][0] === hit[0]); multi = false; }
+            }
+            const near = new Set([r.i, ...(r.alts || []).map(a => a.i), ...(r.artTop ? [r.artTop.i] : [])]);
             let trusted = nb.count >= 2 || inter.length > 0 || nb.set.has(r.i) || (r.alts || []).some(a => nb.set.has(a.i));
             // Una sola lectura también vale si, entre las cartas con ese número, una se parece bastante a la imagen
             // (≥ 0.35 y a menos de 0.12 de la más parecida de todo el catálogo) y le saca ventaja a las otras.
             let rn0 = null;
-            if (!trusted) { rn0 = R.search(q, '', qa, use); trusted = rn0.score >= 0.35 && rn0.score >= r.score - 0.12 && (use.length === 1 || rn0.score - rn0.second >= 0.10); }
+            if (!trusted) { rn0 = R.search(q, '', qa, use); trusted = rn0.score >= 0.35 && rn0.score >= r.score - 0.12 && (use.length === 1 || rn0.score - rn0.second >= 0.10) && (!multi || near.has(rn0.i)); }
             if (trusted) {
               // Con un número confiable, ninguna otra regla puede aceptar una carta con otro número
               // (antes el nombre elegía otra edición: Exeggutor 135/132 en vez de 002/131, Thievul 090/132 en vez de 048/072).
@@ -470,7 +490,8 @@
                 const rn = rn0 || R.search(q, '', qa, use); rn.gap = rn.score - rn.second;
                 // Nombre y número leídos apuntan a una sola carta: basta con que la imagen no sea otra cosa (≥ 0.10).
                 const both = inter.length === 1 && use.length === 1;
-                if ((both && rn.score >= 0.10) || (use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04)) {
+                const okMulti = !multi || inter.length > 0 || near.has(rn.i);
+                if (okMulti && ((both && rn.score >= 0.10) || (use.length === 1 && rn.score >= 0.25) || (rn.score >= 0.30 && rn.gap >= 0.04))) {
                   const alts = [{ i: rn.i, id: rn.id, score: rn.score }, ...(r.alts || []).filter(x => x.i !== rn.i)].slice(0, 5);
                   r = { ...r, i: rn.i, id: rn.id, score: Math.max(rn.score, 0.33), gap: 0.15, ok: true, mode: mode + '·número', alts };
                   byNum = true;

@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 36;
+  const VERSION = 37;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -575,6 +575,16 @@
     if (copy) setTimeout(() => { if (sugg.copy) hideSugg(); }, 6000);
   }
   function hideSugg() { $('sugg').hidden = true; sugg = { i: -1, n: 0, r: null, miss: 0, copy: false }; }
+  function beepLang() {
+    if (state.cfg.vib && navigator.vibrate) navigator.vibrate(30);
+    if (!state.cfg.sound || !audio) return;
+    try {
+      audio.resume(); const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'sine'; o.frequency.value = 2093; g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.10);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.12);
+    } catch (e) {}
+  }
   function beep() {
     if (state.cfg.vib && navigator.vibrate) navigator.vibrate(70);
     if (!state.cfg.sound || !audio) return;
@@ -668,17 +678,31 @@
   // Idioma: si ya se leyó mientras se reconocía la carta (franja del número), se usa al tiro.
   // Si no, lee la mitad de abajo hasta 6 veces mientras la carta siga en el marco; basta una lectura clara
   // (el clasificador ya exige 2 palabras propias del idioma y ventaja sobre el segundo).
+  // Mientras se lee el idioma, el marco se pone celeste y pide dejar la carta; al leerlo suena un "tin" corto.
+  const HINT = 'Carta dentro del marco, con buena luz';
+  function langWait(on) {
+    guide.classList.toggle('lang', on);
+    $('hint').textContent = on ? 'Leyendo idioma… deja la carta' : HINT;
+  }
   function detectLang(item) {
     item.langPending = true;
     const now = langFor(accQ);
     if (now) { setLang(item, now); return; }
     item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
+    langWait(true);
     // Las lecturas las hace el lector en sus turnos (readTextAsync); aquí solo se espera hasta 15 s.
     const t0 = Date.now();
     const iv = setInterval(() => {
-      if (!item.langPending || last !== item) { clearInterval(iv); if (item.langPending) item.langPending = false; return; }
-      const l = langFor(accQ); if (l) { clearInterval(iv); setLang(item, l); return; }
-      if (Date.now() - t0 > 15000) { clearInterval(iv); item.langPending = false; item.langNote = 'No pude leer el idioma: revísalo.'; renderLast(item.langNote); }
+      if (!item.langPending || last !== item) { clearInterval(iv); item.langPending = false; if (last === item || !last || !last.langPending) langWait(false); return; }
+      const l = langFor(accQ); if (l) { clearInterval(iv); langWait(false); setLang(item, l); beepLang(); return; }
+      // Sacaron la carta (marco vacío u otra carta distinta) antes de leer el idioma: queda el de la carta anterior.
+      const gone = emptySeen || (lastQ && accQ && dotq(lastQ, accQ) < 0.6);
+      if (gone || Date.now() - t0 > 15000) {
+        clearInterval(iv); langWait(false); item.langPending = false;
+        const nm = S.LANGS[item.lang]?.n || item.lang;
+        item.langNote = gone ? `Sacaste la carta antes de leer el idioma: quedó en ${nm}, revísalo.` : 'No pude leer el idioma: revísalo.';
+        if (last === item) renderLast(item.langNote);
+      }
     }, 300);
   }
 

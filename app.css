@@ -154,3 +154,7 @@ body.buying .guide i{border-color:#ffd400}
 .lFix{white-space:nowrap}
 .lPrice,.lPrice:empty{display:block;min-height:1.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lNote,.lNote:empty{display:block;min-height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Leyendo el idioma: marco celeste que late, para no sacar la carta todavía */
+.guide.lang i{border-color:#4fc3ff;animation:langPulse .9s ease-in-out infinite}
+@keyframes langPulse{50%{opacity:.35}}

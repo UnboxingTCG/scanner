@@ -354,6 +354,8 @@
     const l = langFor(accQ); if (l) setLang(last, l);
   }
   function setLang(item, lang) {
+    if (item.langPending && item.langWaiting && last === item) { langWait(false); beepLang(); }
+    item.langWaiting = false;
     const nl = lang === 'es' ? (state.cfg.esAs === 'es' ? 'es' : 'la') : lang;
     item.langPending = false; item.langNote = ''; moveLang(item, nl); state.sess.lastLang = nl; save();
     if (last === item) renderLast('');
@@ -689,12 +691,12 @@
     const now = langFor(accQ);
     if (now) { setLang(item, now); return; }
     item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
-    langWait(true);
+    langWait(true); item.langWaiting = true;
     // Las lecturas las hace el lector en sus turnos (readTextAsync); aquí solo se espera hasta 15 s.
     const t0 = Date.now();
     const iv = setInterval(() => {
       if (!item.langPending || last !== item) { clearInterval(iv); item.langPending = false; if (last === item || !last || !last.langPending) langWait(false); return; }
-      const l = langFor(accQ); if (l) { clearInterval(iv); langWait(false); setLang(item, l); beepLang(); return; }
+      const l = langFor(accQ); if (l) { clearInterval(iv); setLang(item, l); return; }
       // Sacaron la carta (marco vacío u otra carta distinta) antes de leer el idioma: queda el de la carta anterior.
       const gone = emptySeen || (lastQ && accQ && dotq(lastQ, accQ) < 0.6);
       if (gone || Date.now() - t0 > 15000) {

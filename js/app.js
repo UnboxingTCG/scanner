@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const S = window.Shop, R = window.Recog;
   const KEY = 'utcg1';
-  const VERSION = 34;
+  const VERSION = 35;
   const EXOTIC = /cosmos|league|galaxy|rainbow|gold|tinsel|mirror|starlight|metal/;
   let SETS = [], byK = {}, CARDS = {}, cardIdx = {};
   let state = load();
@@ -266,11 +266,11 @@
       const ex = new Set(); R.ids.forEach((id, i) => { const r = row(id[0], id[1]); if (r && /LEGEND/.test(r[2] || '')) ex.add(i); });
       R.setExclude(ex);
       // Número de colección + total impreso de la edición ("48/72") → cartas.
-      numIdx = new Map();
-      R.ids.forEach((id, i) => { const set = byK[id[0]], key = id[0] === 'sve' ? numKey(id[1], 'SVE') : set && set.t ? numKey(id[1], set.t) : null; if (key) { const a = numIdx.get(key) || []; a.push(i); numIdx.set(key, a); } });
+      numIdx = new Map(); numOf = [];
+      R.ids.forEach((id, i) => { const set = byK[id[0]], key = id[0] === 'sve' ? numKey(id[1], 'SVE') : set && set.t ? numKey(id[1], set.t) : null; if (key) { numOf[i] = key; const a = numIdx.get(key) || []; a.push(i); numIdx.set(key, a); } });
     } catch (e) { console.error(e); }
   }
-  let numIdx = new Map();
+  let numIdx = new Map(), numOf = [];
   function numKey(n, t) {
     const m = String(n).toUpperCase().match(/^([A-Z]*)0*(\d+)([A-Z]?)$/); if (!m) return null;
     const pre = m[1] === 'O' ? '' : m[1];
@@ -299,15 +299,37 @@
     if (!best) return null;
     return { key: best[0].key, set: new Set(numIdx.get(best[0].key)), count: best.length };
   }
+  let ocrMs = 0;
+  const ocrTime = t0 => { const d = performance.now() - t0; ocrMs = ocrMs ? ocrMs * 0.7 + d * 0.3 : d; };
   function readNumAsync(g) {
     ocrBusy = true;
-    const qRef = lastQ;
+    const qRef = lastQ, t0 = performance.now();
     LangOCR.readNumber(numCanvas(g)).then(list => {
-      const now = Date.now();
+      const now = Date.now(); ocrTime(t0);
+      if (qRef && list.text) { numText.push({ t: now, q: qRef, txt: list.text.replace(/[Oo]/g, '0') }); numText = numText.filter(x => now - x.t < 30000).slice(-12); }
       for (const x of list) { const key = numKey(x.n, x.t); if (key && numIdx.has(key) && qRef) { numHist.push({ t: now, key, q: qRef }); break; } }
       if (list.lang && qRef) { langHist.push({ t: now, lang: list.lang, q: qRef }); langHist = langHist.filter(x => now - x.t < 30000).slice(-12); langReady(); }
       numHist = numHist.filter(x => now - x.t < 30000).slice(-12);
     }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
+  // Verificación: aunque el lector no entregue "002/131" limpio (lee "002713", la barra inclinada como 7),
+  // se busca en lo leído el número de cada carta candidata (las parecidas por imagen y las del nombre leído).
+  let numText = [];
+  const numRx = new Map();
+  function rxFor(key) {
+    if (numRx.has(key)) return numRx.get(key);
+    const m = key.match(/^([A-Z]*)(\d+)[A-Z]?\/(\d+)$/); let rx = null;
+    if (m) rx = new RegExp('(?<![0-9])' + m[1] + '0{0,2}' + m[2] + '\\s?[/7lI|1\\\\]?\\s?[A-Z]{0,2}0{0,2}' + m[3].slice(0, Math.max(2, m[3].length - 1)));
+    numRx.set(key, rx); return rx;
+  }
+  function numVerify(q, cands) {
+    const now = Date.now(), texts = numText.filter(h => now - h.t <= 30000 && dotq(q, h.q) >= 0.6);
+    if (!texts.length) return null;
+    const hit = new Map();
+    for (const i of cands) { const key = numOf[i], rx = key && rxFor(key); if (!rx) continue; const n = texts.filter(h => rx.test(h.txt)).length; if (n) hit.set(key, n); }
+    if (hit.size !== 1) return null; // ninguno, o dos números distintos: no decide
+    const [key, count] = [...hit][0];
+    return { key: '≈' + key, set: new Set(numIdx.get(key)), count };
   }
   // Idioma leído (del número o de la mitad de abajo) para la carta del marco: el que más veces salió.
   let langHist = [];
@@ -329,10 +351,20 @@
     if (last === item) renderLast('');
   }
   // Un solo lector de texto: alterna nombre y número; si uno ya se leyó para esta carta, se prioriza el otro.
+  function readLangAsync() {
+    ocrBusy = true;
+    const qRef = lastQ, t0 = performance.now();
+    LangOCR.detect(langCanvas()).then(({ lang }) => {
+      const now = Date.now(); ocrTime(t0);
+      if (lang && qRef) { langHist.push({ t: now, lang, q: qRef }); langHist = langHist.filter(x => now - x.t < 30000).slice(-12); langReady(); }
+    }).catch(() => {}).finally(() => { ocrBusy = false; });
+  }
   function readTextAsync(g) {
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
-    // Recién contada una carta y esperando su idioma: el lector queda libre para el idioma (hasta 8 s).
-    if (last && last.langPending && Date.now() - (last.t || 0) < 8000) return;
+    // Recién contada una carta y esperando su idioma: el lector alterna la franja de abajo (número + Debilidad/
+    // Resistencia/Retirada, también confirma la edición) y la mitad de abajo (ataques). Antes eran 6 lecturas
+    // seguidas solo de idioma que dejaban al lector ocupado ~20 s en el celular.
+    if (last && last.langPending) { if ((ocrTurn++ % 2) === 0) readNumAsync(g); else readLangAsync(); return; }
     const hasName = lastQ && nameFor(lastQ), hasNum = lastQ && numFor(lastQ);
     let num = (ocrTurn++ % 2) === 1;
     // Si uno ya se leyó 2 veces para esta carta, se prioriza el otro; con 1 lectura se sigue alternando.
@@ -348,12 +380,11 @@
   }
   function readNameAsync(g) {
     if (!state.cfg.readName || !window.LangOCR || !LangOCR.ready || !CardNames.ready || ocrBusy) return;
-    // Recién contada una carta y esperando su idioma: el lector queda libre para el idioma (hasta 8 s).
-    if (last && last.langPending && Date.now() - (last.t || 0) < 8000) return;
     ocrBusy = true;
     const qRef = lastQ; // la imagen del momento en que se leyó: la lectura vale mientras la carta siga en el marco
+    const t0 = performance.now();
     LangOCR.readName(nameCanvas(g)).then(txt => {
-      const m = CardNames.match(txt), now = Date.now();
+      const m = CardNames.match(txt), now = Date.now(); ocrTime(t0);
       nameRead = { t: now, txt, m };
       if (m && qRef) {
         nameHist.push({ t: now, m, q: qRef, strong: (m.dist === 0 && m.word.length >= 5) || (m.dist === 1 && m.word.length >= 7) || (m.dist === 2 && m.word.length >= 10) });
@@ -391,7 +422,7 @@
       readTextAsync(nameCrop || g);
       const t0 = performance.now();
       let bestSc = null;
-      let nr = null, nb = null;
+      let nr = null, nb = null, vb = null;
       // Todos los recortes en una sola pasada del modelo.
       const boxes = SCALES.map(sc => ({ x: g.x + g.w * (1 - sc) / 2, y: g.y + g.h * (1 - sc) / 2, w: g.w * sc, h: g.h * sc }));
       const cvs = [], arts = [];
@@ -418,6 +449,10 @@
           // Número de colección leído (ej. 048/072): separa ediciones con la misma ilustración o parecidas.
           // Vale si se leyó 2 veces, o si coincide con el nombre leído o con alguna de las cartas parecidas.
           let byNum = false, numLock = null;
+          if (!nb && numText.length) {
+            const cands = new Set([r.i, ...(r.alts || []).map(a => a.i), ...(r.artTop ? [r.artTop.i] : []), ...(nr ? nr.set : [])]);
+            const v = numVerify(q, cands); if (v) { nb = v; if (j === 0) vb = v; }
+          }
           if (nb) {
             const inter = nr ? [...nb.set].filter(i => nr.set.has(i)) : [];
             const use = inter.length ? inter : [...nb.set];
@@ -469,7 +504,7 @@
         // Carta clara solo por la imagen: no hace falta probar recortes más chicos (cada uno cuesta 2 lecturas del modelo).
         if (best && best.mode === (state.sess.set ? 'set' : 'all') && best.gap >= 0.10) break;
       }
-      lastNr = nr; lastNb = nb;
+      lastNr = nr; lastNb = nb || vb;
       tickMs = performance.now() - t0;
       if (bestSc) nameCrop = { x: bestSc.x, y: bestSc.y, w: bestSc.w, h: bestSc.h };
       live = remap(best || top); handle(live);
@@ -477,13 +512,16 @@
     busy = false;
   }
   function handle(r) {
-    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${lastNr ? '  [' + lastNr.m.name + ' ×' + lastNr.count + ']' : ''}${lastNb ? '  [#' + lastNb.key + ' ×' + lastNb.count + ']' : ''}  ${(tickMs / 1000).toFixed(1)}s ${window.tf ? tf.getBackend() : ''}`; }
+    if (state.cfg.score) { const s = $('score'); s.hidden = false; const rr = r.id && row(r.id[0], r.id[1]); s.textContent = `${r.ok ? '✔' : '·'} ${r.score.toFixed(2)} ventaja ${r.gap.toFixed(2)} ${r.mode}  ${rr ? rr[1] + ' ' + r.id[1] : ''}${lastNr ? '  [' + lastNr.m.name + ' ×' + lastNr.count + ']' : ''}${lastNb ? '  [#' + lastNb.key + ' ×' + lastNb.count + ']' : ''}  ${(tickMs / 1000).toFixed(1)}s ${window.tf ? tf.getBackend() : ''}${ocrMs ? ' · lector ' + (ocrMs / 1000).toFixed(1) + 's' : ''}${video.videoWidth ? ' · ' + video.videoWidth + '×' + video.videoHeight : ''}`; }
     else $('score').hidden = true;
     const t = TH();
     guide.classList.toggle('seen', r.score > t.seen);
     if (r.ok) {
       cand = cand.i === r.i ? { i: r.i, n: cand.n + 1 } : { i: r.i, n: 1 };
-      const need = r.gap >= t.fast ? 2 : 3;
+      // Carta dudosa solo por imagen (ventaja < 0.10) con el lector encendido: 5 intentos (~3,5 s) para que alcance
+      // a leer nombre o número (antes un Exeggutor se contó como Caterpie de Evolutions antes de leer nada).
+      const textOn = state.cfg.readName && window.LangOCR && LangOCR.ready, pureImg = !/nombre|número|ilustración/.test(r.mode);
+      const need = r.gap >= t.fast ? 2 : (textOn && pureImg && r.gap < 0.10 ? 5 : 3);
       if (cand.n >= need) {
         // La carta recién contada resultó ser otra edición según el número impreso: se corrige sola.
         if (r.i !== lastAccepted && /número/.test(r.mode) && last && last.i === lastAccepted && accQ && lastQ && dotq(accQ, lastQ) >= 0.6 && !emptySeen && sameName(last, r)) {
@@ -614,21 +652,13 @@
     const now = langFor(accQ);
     if (now) { setLang(item, now); return; }
     item.langNote = 'Detectando idioma…'; if (last === item) $('lNote').textContent = item.langNote;
-    const once = async n => {
-      if (!item.langPending || (last !== item && n > 0)) return undefined;
-      const known = langFor(accQ); if (known) return known;
-      const { lang } = await LangOCR.detect(langCanvas());
-      if (lang) return lang;
-      const later = langFor(accQ); if (later) return later;
-      if (n >= 5) return null;
-      await new Promise(r => setTimeout(r, 300));
-      return once(n + 1);
-    };
-    langQ = langQ.then(() => once(0)).then(lang => {
-      if (lang === undefined || !item.langPending) return;
-      if (!lang) { item.langPending = false; item.langNote = 'No pude leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); }
-      else setLang(item, lang);
-    }).catch(() => { item.langPending = false; item.langNote = 'No se pudo leer el idioma: revísalo.'; if (last === item) renderLast(item.langNote); });
+    // Las lecturas las hace el lector en sus turnos (readTextAsync); aquí solo se espera hasta 15 s.
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (!item.langPending || last !== item) { clearInterval(iv); if (item.langPending) item.langPending = false; return; }
+      const l = langFor(accQ); if (l) { clearInterval(iv); setLang(item, l); return; }
+      if (Date.now() - t0 > 15000) { clearInterval(iv); item.langPending = false; item.langNote = 'No pude leer el idioma: revísalo.'; renderLast(item.langNote); }
+    }, 300);
   }
 
   // Precio de mercado de TCGplayer de la variante y el precio final con la regla de la tienda.

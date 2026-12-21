@@ -100,7 +100,7 @@ window.LangOCR = (() => {
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     const { data } = await w.recognize(src);
     // La franja de abajo trae la línea Debilidad/Resistencia/Retirada y el texto de ambientación: sirve para el idioma.
-    const out = parseNums(data.text || ''); out.lang = classify(data.text || ''); return out;
+    const out = parseNums(data.text || ''); out.lang = classify(data.text || ''); out.text = data.text || ''; return out;
   }
   let turn = 0;
   // Lee el nombre alternando dos versiones de la imagen (contraste simple / umbral adaptativo), porque cada una
